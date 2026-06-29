@@ -44,7 +44,7 @@ fn lock_codex_official_history_op() -> std::sync::MutexGuard<'static, ()> {
 /// Codex 内建默认 provider id：config.toml 没有 `model_provider` 键时会话归入此桶。
 /// 官方订阅（ChatGPT OAuth / OpenAI API key）的历史会话都记录这个 id。
 const OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID: &str = "openai";
-const LEGACY_CC_SWITCH_CODEX_MODEL_PROVIDER_ID: &str = "ccswitch";
+const LEGACY_CC_SWITCH_CODEX_MODEL_PROVIDER_ID: &str = "tokenswitch";
 // If a Codex preset ever used a temporary routing key, keep that old key here
 // so local history can be bucketed under the current custom provider id.
 const CC_SWITCH_LEGACY_CODEX_MODEL_PROVIDER_IDS: &[&str] = &[
@@ -194,7 +194,7 @@ pub fn maybe_migrate_codex_provider_template_bucket(
 /// 重新开启并再次勾选即可补迁关闭期间产生的官方会话。
 /// custom 桶里官方与第三方会话无法区分，自动逻辑绝不反向搬回；
 /// 用户可在关闭开关时选择按备份账本精确还原（见 `restore_codex_official_history_from_backups`）。
-/// 迁移前 jsonl / state DB 均备份到 `~/.cc-switch/backups/codex-official-history-unify-v1/`。
+/// 迁移前 jsonl / state DB 均备份到 `~/.token-switch/backups/codex-official-history-unify-v1/`。
 pub fn maybe_migrate_codex_official_history_to_unified_bucket(
 ) -> Result<CodexHistoryProviderBucketMigrationOutcome, AppError> {
     if !crate::settings::unify_codex_session_history() {
@@ -716,7 +716,7 @@ fn collect_source_model_provider_ids(db: &Database) -> Result<BTreeSet<String>, 
             continue;
         }
 
-        insert_known_cc_switch_legacy_source_id(&mut ids, &provider.id);
+        insert_known_token_switch_legacy_source_id(&mut ids, &provider.id);
 
         let Some(config_text) = provider
             .settings_config
@@ -727,21 +727,21 @@ fn collect_source_model_provider_ids(db: &Database) -> Result<BTreeSet<String>, 
         };
 
         for provider_id in trusted_legacy_codex_model_provider_ids_from_config(config_text) {
-            insert_known_cc_switch_legacy_source_id(&mut ids, &provider_id);
+            insert_known_token_switch_legacy_source_id(&mut ids, &provider_id);
         }
         if let Some(provider_id) =
             legacy_codex_model_provider_id_from_normalized_config(config_text)
         {
-            insert_known_cc_switch_legacy_source_id(&mut ids, &provider_id);
+            insert_known_token_switch_legacy_source_id(&mut ids, &provider_id);
         }
     }
 
     Ok(ids)
 }
 
-fn insert_known_cc_switch_legacy_source_id(ids: &mut BTreeSet<String>, provider_id: &str) {
+fn insert_known_token_switch_legacy_source_id(ids: &mut BTreeSet<String>, provider_id: &str) {
     let trimmed = provider_id.trim();
-    if is_known_cc_switch_legacy_codex_model_provider_id(trimmed) {
+    if is_known_token_switch_legacy_codex_model_provider_id(trimmed) {
         ids.insert(trimmed.to_string());
     }
 }
@@ -753,7 +753,7 @@ fn migration_backup_root(migration_name: &str) -> PathBuf {
         .join(Local::now().format("%Y%m%d_%H%M%S").to_string())
 }
 
-fn is_known_cc_switch_legacy_codex_model_provider_id(provider_id: &str) -> bool {
+fn is_known_token_switch_legacy_codex_model_provider_id(provider_id: &str) -> bool {
     CC_SWITCH_LEGACY_CODEX_MODEL_PROVIDER_IDS
         .iter()
         .any(|known| known.eq_ignore_ascii_case(provider_id))
@@ -784,7 +784,7 @@ fn legacy_codex_model_provider_id_from_normalized_config(config_text: &str) -> O
 }
 
 fn normalized_legacy_codex_provider_name(name: &str) -> Option<&'static str> {
-    if is_known_cc_switch_legacy_codex_model_provider_id(name) {
+    if is_known_token_switch_legacy_codex_model_provider_id(name) {
         return CC_SWITCH_LEGACY_CODEX_MODEL_PROVIDER_IDS
             .iter()
             .copied()
@@ -834,7 +834,7 @@ fn insert_trusted_legacy_config_model_provider_id(
         return;
     };
     if provider_id.is_empty()
-        || !is_known_cc_switch_legacy_codex_model_provider_id(provider_id)
+        || !is_known_token_switch_legacy_codex_model_provider_id(provider_id)
         || !config_defines_model_provider(doc, provider_id)
     {
         return;
@@ -1430,13 +1430,13 @@ base_url = "https://aihubmix.example/v1"
                 None,
             ),
             Provider::with_id(
-                "legacy-ccswitch".to_string(),
-                "Legacy CC Switch".to_string(),
+                "legacy-tokenswitch".to_string(),
+                "Legacy Token Switch".to_string(),
                 serde_json::json!({
                     "auth": {},
-                    "config": r#"model_provider = "ccswitch"
+                    "config": r#"model_provider = "tokenswitch"
 
-[model_providers.ccswitch]
+[model_providers.tokenswitch]
 name = "AIHubMix"
 base_url = "https://aihubmix.example/v1"
 "#
@@ -1502,7 +1502,7 @@ base_url = "https://proxy.example/v1"
         let source_provider_ids = collect_source_model_provider_ids(&db).expect("collect ids");
         assert_eq!(
             source_provider_ids,
-            source_ids(&["aihubmix", "ccswitch", "rightcode"])
+            source_ids(&["aihubmix", "tokenswitch", "rightcode"])
         );
 
         let session_dir = codex_dir.join("sessions/2026/05/28");
@@ -1513,7 +1513,7 @@ base_url = "https://proxy.example/v1"
             concat!(
                 "{\"type\":\"session_meta\",\"payload\":{\"id\":\"s1\",\"model_provider\":\"rightcode\"}}\n",
                 "{\"type\":\"session_meta\",\"payload\":{\"id\":\"s2\",\"model_provider\":\"aihubmix\"}}\n",
-                "{\"type\":\"session_meta\",\"payload\":{\"id\":\"s3\",\"model_provider\":\"ccswitch\"}}\n",
+                "{\"type\":\"session_meta\",\"payload\":{\"id\":\"s3\",\"model_provider\":\"tokenswitch\"}}\n",
                 "{\"type\":\"session_meta\",\"payload\":{\"id\":\"s4\",\"model_provider\":\"my-private-relay\"}}\n",
                 "{\"type\":\"session_meta\",\"payload\":{\"id\":\"s5\",\"model_provider\":\"openai\"}}\n",
                 "{\"type\":\"session_meta\",\"payload\":{\"id\":\"s6\",\"model_provider\":\"custom\"}}\n",
@@ -1548,7 +1548,7 @@ base_url = "https://proxy.example/v1"
             INSERT INTO threads (id, model_provider) VALUES
                 ('rightcode-thread', 'rightcode'),
                 ('aihubmix-thread', 'aihubmix'),
-                ('ccswitch-thread', 'ccswitch'),
+                ('tokenswitch-thread', 'tokenswitch'),
                 ('manual-thread', 'my-private-relay'),
                 ('openai-thread', 'openai'),
                 ('custom-thread', 'custom');",
@@ -1597,7 +1597,7 @@ base_url = "https://proxy.example/v1"
                     .map(String::as_str)
                     .collect::<Vec<_>>()
             ),
-            source_ids(&["legacy-ccswitch", "rightcode"])
+            source_ids(&["legacy-tokenswitch", "rightcode"])
         );
 
         let config_provider_id = |provider_id: &str| -> String {
@@ -1624,17 +1624,17 @@ base_url = "https://proxy.example/v1"
             .and_then(|value| value.get("aihubmix"))
             .is_none());
 
-        let ccswitch_config: toml::Value =
-            toml::from_str(&config_provider_id("legacy-ccswitch")).expect("parse ccswitch config");
+        let tokenswitch_config: toml::Value =
+            toml::from_str(&config_provider_id("legacy-tokenswitch")).expect("parse tokenswitch config");
         assert_eq!(
-            ccswitch_config
+            tokenswitch_config
                 .get("model_provider")
                 .and_then(|value| value.as_str()),
             Some("custom")
         );
-        assert!(ccswitch_config
+        assert!(tokenswitch_config
             .get("model_providers")
-            .and_then(|value| value.get("ccswitch"))
+            .and_then(|value| value.get("tokenswitch"))
             .is_none());
 
         let manual_config: toml::Value =
@@ -2319,14 +2319,14 @@ model_provider = "my-private-relay"
     }
 
     #[test]
-    fn collects_legacy_ccswitch_provider_id_from_stored_config() {
+    fn collects_legacy_tokenswitch_provider_id_from_stored_config() {
         let db = Database::memory().expect("memory db");
         let mut provider = Provider::with_id(
             "generated-uuid".to_string(),
             "Legacy Stable".to_string(),
             serde_json::json!({
                 "auth": {},
-                "config": "model_provider = \"ccswitch\"\n\n[model_providers.ccswitch]\nname = \"AIHubMix\"\nbase_url = \"https://aihubmix.example/v1\""
+                "config": "model_provider = \"tokenswitch\"\n\n[model_providers.tokenswitch]\nname = \"AIHubMix\"\nbase_url = \"https://aihubmix.example/v1\""
             }),
             None,
         );
@@ -2335,7 +2335,7 @@ model_provider = "my-private-relay"
         db.save_provider("codex", &provider).expect("save provider");
 
         let ids = collect_source_model_provider_ids(&db).expect("collect ids");
-        assert!(ids.contains("ccswitch"));
+        assert!(ids.contains("tokenswitch"));
         assert!(ids.contains("aihubmix"));
         assert!(!ids.contains("generated-uuid"));
     }
@@ -2421,16 +2421,16 @@ model = "gpt-5.4"
     }
 
     #[test]
-    fn migrates_legacy_ccswitch_provider_template_to_custom() {
+    fn migrates_legacy_tokenswitch_provider_template_to_custom() {
         let db = Database::memory().expect("memory db");
         let provider = Provider::with_id(
-            "legacy-ccswitch".to_string(),
-            "Legacy CC Switch".to_string(),
+            "legacy-tokenswitch".to_string(),
+            "Legacy Token Switch".to_string(),
             serde_json::json!({
                 "auth": {},
-                "config": r#"model_provider = "ccswitch"
+                "config": r#"model_provider = "tokenswitch"
 
-[model_providers.ccswitch]
+[model_providers.tokenswitch]
 name = "AIHubMix"
 base_url = "https://aihubmix.example/v1"
 "#
@@ -2442,11 +2442,11 @@ base_url = "https://aihubmix.example/v1"
         let (outcome, _backup_dir) = migrate_provider_templates_for_test(&db);
         assert_eq!(
             outcome.migrated_provider_ids,
-            vec!["legacy-ccswitch".to_string()]
+            vec!["legacy-tokenswitch".to_string()]
         );
 
         let saved = db
-            .get_provider_by_id("legacy-ccswitch", "codex")
+            .get_provider_by_id("legacy-tokenswitch", "codex")
             .expect("get provider")
             .expect("provider exists");
         let config_text = saved
@@ -2464,7 +2464,7 @@ base_url = "https://aihubmix.example/v1"
         );
         assert!(parsed
             .get("model_providers")
-            .and_then(|value| value.get("ccswitch"))
+            .and_then(|value| value.get("tokenswitch"))
             .is_none());
         assert_eq!(
             parsed
@@ -2634,7 +2634,7 @@ model_provider = "aihubmix"
     }
 
     #[test]
-    fn skips_custom_category_unknown_provider_when_created_by_cc_switch() {
+    fn skips_custom_category_unknown_provider_when_created_by_token_switch() {
         let db = Database::memory().expect("memory db");
         let mut provider = Provider::with_id(
             "generated-uuid".to_string(),
