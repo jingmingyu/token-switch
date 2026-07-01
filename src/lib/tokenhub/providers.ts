@@ -269,6 +269,40 @@ export interface TokenHubSyncAppDetail {
   skipped: number;
   generated: number;
   protocols: Partial<Record<TokenHubProtocolName, number>>;
+  appProtocols: TokenHubProtocolName[];
+  availableProtocols: TokenHubProtocolName[];
+  declaredProtocols: TokenHubProtocolName[];
+  matchedProtocols: TokenHubProtocolName[];
+  noMatchReason?: string;
+}
+
+function availableProtocols(
+  data: TokenHubClientResourcesResponse,
+): TokenHubProtocolName[] {
+  return Object.entries(data.protocols ?? [])
+    .filter(([, config]) => config?.base_url || config?.url)
+    .map(([protocol]) => protocol as TokenHubProtocolName);
+}
+
+function declaredProtocolsForApp(
+  data: TokenHubClientResourcesResponse,
+  appId: AppId,
+): TokenHubProtocolName[] {
+  const protocols = new Set<TokenHubProtocolName>();
+
+  for (const item of data.items ?? []) {
+    for (const model of item.models ?? []) {
+      const declared =
+        model.protocols && model.protocols.length > 0
+          ? model.protocols
+          : model.apps?.[appId];
+      for (const protocol of declared ?? []) {
+        protocols.add(protocol);
+      }
+    }
+  }
+
+  return Array.from(protocols);
 }
 
 function countProtocols(
@@ -283,6 +317,53 @@ function countProtocols(
   );
 }
 
+function syncNoMatchReason(detail: {
+  generated: number;
+  appProtocols: TokenHubProtocolName[];
+  availableProtocols: TokenHubProtocolName[];
+  declaredProtocols: TokenHubProtocolName[];
+  matchedProtocols: TokenHubProtocolName[];
+}): string | undefined {
+  if (detail.generated > 0 || detail.matchedProtocols.length > 0) return undefined;
+  if (detail.declaredProtocols.length === 0) {
+    return "服务端没有为模型声明可同步协议";
+  }
+  if (detail.availableProtocols.length === 0) {
+    return "服务端没有下发可用协议端点";
+  }
+
+  const appAvailable = detail.appProtocols.filter((protocol) =>
+    detail.availableProtocols.includes(protocol),
+  );
+  if (appAvailable.length === 0) {
+    return "服务端协议端点与客户端支持协议没有交集";
+  }
+
+  return "模型声明协议与客户端支持协议没有交集";
+}
+
+async function releaseCurrentTokenHubProviderBeforeDelete(
+  existingProviders: Record<string, Provider>,
+  generatedIds: Set<string>,
+  appId: AppId,
+): Promise<string | null> {
+  const currentId = await providersApi.getCurrent(appId).catch(() => "");
+  if (!currentId) return null;
+
+  const current = existingProviders[currentId];
+  if (!current || current.meta?.source !== "tokenhub") return null;
+  if (generatedIds.has(currentId)) return null;
+
+  const fallback = Object.values(existingProviders).find(
+    (provider) =>
+      provider.id !== currentId && provider.meta?.source !== "tokenhub",
+  );
+  if (!fallback) return currentId;
+
+  await providersApi.switch(fallback.id, appId);
+  return null;
+}
+
 export async function syncTokenHubProvidersForApp(
   data: TokenHubClientResourcesResponse,
   appId: AppId,
@@ -290,6 +371,17 @@ export async function syncTokenHubProvidersForApp(
   const existingProviders = await providersApi.getAll(appId);
   const generatedProviders = buildTokenHubProvidersForApp(data, appId);
   const generatedIds = new Set(generatedProviders.map((provider) => provider.id));
+  const protocolCounts = countProtocols(generatedProviders);
+  const matchedProtocols = Object.keys(protocolCounts) as TokenHubProtocolName[];
+  const detailBase = {
+    appId,
+    generated: generatedProviders.length,
+    protocols: protocolCounts,
+    appProtocols: Array.from(TOKEN_HUB_APP_PROTOCOLS[appId]),
+    availableProtocols: availableProtocols(data),
+    declaredProtocols: declaredProtocolsForApp(data, appId),
+    matchedProtocols,
+  };
 
   let added = 0;
   let updated = 0;
@@ -313,9 +405,18 @@ export async function syncTokenHubProvidersForApp(
   }
 
   let removed = 0;
+  const blockedCurrentId = await releaseCurrentTokenHubProviderBeforeDelete(
+    existingProviders,
+    generatedIds,
+    appId,
+  );
   for (const existing of Object.values(existingProviders)) {
     if (existing.meta?.source !== "tokenhub") continue;
     if (generatedIds.has(existing.id)) continue;
+    if (existing.id === blockedCurrentId) {
+      skipped += 1;
+      continue;
+    }
 
     await providersApi.delete(existing.id, appId);
     removed += 1;
@@ -330,13 +431,12 @@ export async function syncTokenHubProvidersForApp(
     skipped,
     details: [
       {
-        appId,
         added,
         updated,
         removed,
         skipped,
-        generated: generatedProviders.length,
-        protocols: countProtocols(generatedProviders),
+        ...detailBase,
+        noMatchReason: syncNoMatchReason(detailBase),
       },
     ],
   };

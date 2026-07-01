@@ -13,7 +13,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  clearTokenHubAuth,
   fetchTokenHubClientResources,
+  isTokenHubUnauthorizedError,
   loginTokenHub,
   registerTokenHub,
   resetTokenHubPassword,
@@ -33,6 +35,8 @@ interface TokenHubLoginDialogProps {
   onSynced?: () => void | Promise<void>;
   onAuthenticated?: (auth: TokenHubAuthResponse) => void;
   onSyncResult?: (result: TokenHubSyncResult) => void;
+  onSyncFailure?: (message: string, unauthorized?: boolean) => void;
+  onAuthInvalid?: () => void;
 }
 
 type TokenHubAuthMode = "login" | "register" | "reset";
@@ -55,6 +59,8 @@ export function TokenHubLoginDialog({
   onSynced,
   onAuthenticated,
   onSyncResult,
+  onSyncFailure,
+  onAuthInvalid,
 }: TokenHubLoginDialogProps) {
   const [mode, setMode] = useState<TokenHubAuthMode>("login");
   const [email, setEmail] = useState("");
@@ -121,7 +127,15 @@ export function TokenHubLoginDialog({
       onOpenChange(false);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      toast.error("TokenHub 同步失败：" + message);
+      const unauthorized = isTokenHubUnauthorizedError(error);
+      onSyncFailure?.(message, unauthorized);
+      if (unauthorized) {
+        await clearTokenHubAuth();
+        onAuthInvalid?.();
+        toast.error("TokenHub 登录已失效，请重新登录");
+      } else {
+        toast.error("TokenHub 同步失败：" + message);
+      }
     } finally {
       setIsSyncing(false);
     }

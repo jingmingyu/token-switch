@@ -216,6 +216,7 @@ export function ProviderCard({
   // read-only here — writes have to go through Hermes Web UI.
   const isHermesReadOnly =
     appId === "hermes" && isHermesReadOnlyProvider(provider.settingsConfig);
+  const isTokenHubManaged = provider.meta?.source === "tokenhub";
   const isCodexOauth =
     provider.meta?.providerType === PROVIDER_TYPES.CODEX_OAUTH;
   const codexNeedsRouting = useMemo(() => {
@@ -442,6 +443,15 @@ export function ProviderCard({
                   {t("provider.managedByHermes", {
                     defaultValue: "Hermes Managed",
                   })}
+                </span>
+              )}
+
+              {isTokenHubManaged && (
+                <span
+                  className="inline-flex items-center rounded-md bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold text-orange-700 dark:bg-orange-900/40 dark:text-orange-300"
+                  title="由 TokenHub 订阅资源自动同步；手动修改可能会在下次同步时被覆盖。"
+                >
+                  TokenHub 托管
                 </span>
               )}
             </div>

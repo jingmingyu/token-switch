@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Form, FormField, FormItem, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { providerSchema, type ProviderFormData } from "@/lib/schemas/provider";
@@ -1827,6 +1828,14 @@ function ProviderFormFull({
               onManageUniversalProviders={onManageUniversalProviders}
               category={category}
             />
+          )}
+
+          {initialData?.meta?.source === "tokenhub" && (
+            <Alert className="border-orange-500/30 bg-orange-500/5">
+              <AlertDescription className="text-sm text-orange-700 dark:text-orange-300">
+                这是 TokenHub 托管配置，由订阅资源自动同步生成；手动修改可能会在下次同步时被覆盖。需要长期自定义时，建议先复制一份再修改。
+              </AlertDescription>
+            </Alert>
           )}
 
           <BasicFormFields

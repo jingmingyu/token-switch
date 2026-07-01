@@ -12,6 +12,19 @@ export interface StoredTokenHubAuth {
   user: TokenHubUser;
 }
 
+export class TokenHubApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "TokenHubApiError";
+    this.status = status;
+  }
+}
+
+export function isTokenHubUnauthorizedError(error: unknown): boolean {
+  return error instanceof TokenHubApiError && error.status === 401;
+}
 
 function readErrorMessage(data: unknown): string {
   if (!data || typeof data !== "object") return "request_failed";
@@ -39,7 +52,7 @@ export async function tokenHubRequest<T>(
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(readErrorMessage(data));
+    throw new TokenHubApiError(readErrorMessage(data), response.status);
   }
 
   return data as T;

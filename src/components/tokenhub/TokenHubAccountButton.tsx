@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ClipboardList, LogIn, Loader2, LogOut, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -10,6 +11,7 @@ import {
 import {
   clearTokenHubAuth,
   fetchTokenHubClientResources,
+  isTokenHubUnauthorizedError,
   loadTokenHubAuth,
   type StoredTokenHubAuth,
 } from "@/lib/tokenhub/client";
@@ -18,10 +20,13 @@ import {
   type TokenHubSyncResult,
 } from "@/lib/tokenhub/providers";
 import {
+  appendTokenHubSyncFailureLog,
   appendTokenHubSyncLog,
+  clearTokenHubSyncLogs,
   loadTokenHubSyncLogs,
   type TokenHubSyncLogEntry,
 } from "@/lib/tokenhub/syncLogs";
+import type { TokenHubClientResourcesResponse } from "@/lib/tokenhub/types";
 import { TokenHubLoginDialog } from "./TokenHubLoginDialog";
 import { TokenHubSyncLogDialog } from "./TokenHubSyncLogDialog";
 
@@ -30,7 +35,7 @@ interface TokenHubAccountButtonProps {
 }
 
 function initials(auth: StoredTokenHubAuth): string {
-  const source = auth.user.display_name || auth.user.email || "T";
+  const source = auth.user.email || auth.user.display_name || "T";
   return source.trim().slice(0, 1).toUpperCase() || "T";
 }
 
@@ -40,7 +45,9 @@ export function TokenHubAccountButton({
   const [auth, setAuth] = useState<StoredTokenHubAuth | null>(null);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [isLogOpen, setIsLogOpen] = useState(false);
+  const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [syncLogs, setSyncLogs] = useState<TokenHubSyncLogEntry[]>([]);
 
   const reloadAuth = useCallback(async () => {
@@ -60,6 +67,13 @@ export function TokenHubAccountButton({
   const recordSyncResult = useCallback((result: TokenHubSyncResult) => {
     setSyncLogs(appendTokenHubSyncLog(result));
   }, []);
+
+  const recordSyncFailure = useCallback(
+    (message: string, unauthorized = false) => {
+      setSyncLogs(appendTokenHubSyncFailureLog({ message, unauthorized }));
+    },
+    [],
+  );
 
   const syncResources = async () => {
     if (!auth?.token) return;
@@ -84,16 +98,44 @@ export function TokenHubAccountButton({
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      toast.error("TokenHub 同步失败：" + message);
+      const unauthorized = isTokenHubUnauthorizedError(error);
+      recordSyncFailure(message, unauthorized);
+      if (unauthorized) {
+        await clearTokenHubAuth();
+        setAuth(null);
+        toast.error("TokenHub 登录已失效，请重新登录");
+      } else {
+        toast.error("TokenHub 同步失败：" + message);
+      }
     } finally {
       setIsSyncing(false);
     }
   };
 
   const logout = async () => {
-    await clearTokenHubAuth();
-    setAuth(null);
-    toast.success("已退出 TokenHub");
+    setIsLoggingOut(true);
+    try {
+      const emptyResources: TokenHubClientResourcesResponse = {
+        protocols: {},
+        items: [],
+      };
+      const result = await syncTokenHubProvidersForApps(emptyResources);
+      await clearTokenHubAuth();
+      clearTokenHubSyncLogs();
+      setSyncLogs([]);
+      setAuth(null);
+      await onSynced?.();
+      toast.success(
+        "已退出 TokenHub，并移除 " + result.removed + " 个托管配置",
+        { closeButton: true },
+      );
+      setIsLogoutConfirmOpen(false);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      toast.error("退出失败：" + message);
+    } finally {
+      setIsLoggingOut(false);
+    }
   };
 
   if (!auth) {
@@ -114,13 +156,15 @@ export function TokenHubAccountButton({
           onOpenChange={setIsLoginOpen}
           onAuthenticated={(nextAuth) => setAuth(nextAuth)}
           onSyncResult={recordSyncResult}
+          onSyncFailure={recordSyncFailure}
+          onAuthInvalid={() => setAuth(null)}
           onSynced={onSynced}
         />
       </>
     );
   }
 
-  const lastSync = syncLogs[0]?.result ?? null;
+  const lastSync = syncLogs.find((log) => log.status === "success")?.result ?? null;
 
   return (
     <>
@@ -200,9 +244,14 @@ export function TokenHubAccountButton({
             <Button
               variant="ghost"
               className="w-full justify-start gap-2 text-destructive hover:text-destructive"
-              onClick={() => void logout()}
+              onClick={() => setIsLogoutConfirmOpen(true)}
+              disabled={isLoggingOut}
             >
-              <LogOut className="h-4 w-4" />
+              {isLoggingOut ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <LogOut className="h-4 w-4" />
+              )}
               退出登录
             </Button>
           </div>
@@ -213,6 +262,20 @@ export function TokenHubAccountButton({
         onOpenChange={setIsLogOpen}
         logs={syncLogs}
         onLogsChange={setSyncLogs}
+      />
+      <ConfirmDialog
+        isOpen={isLogoutConfirmOpen}
+        title="退出 TokenHub"
+        message={
+          "退出后会清除当前登录态，并移除所有 TokenHub 托管配置。\n\n这些配置等价于服务端下发空资源列表后同步删除；手动创建的 Provider 不会受影响。"
+        }
+        confirmText={isLoggingOut ? "退出中..." : "退出并移除"}
+        cancelText="取消"
+        variant="destructive"
+        onConfirm={() => void logout()}
+        onCancel={() => {
+          if (!isLoggingOut) setIsLogoutConfirmOpen(false);
+        }}
       />
     </>
   );

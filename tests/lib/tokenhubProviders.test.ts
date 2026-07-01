@@ -90,6 +90,10 @@ describe("TokenHub provider protocol matching", () => {
           skipped: 0,
           generated: 3,
           protocols: { chat: 1, responses: 2 },
+          appProtocols: ["responses", "chat", "anthropic", "gemini"],
+          availableProtocols: ["chat", "responses"],
+          declaredProtocols: ["chat", "responses"],
+          matchedProtocols: ["chat", "responses"],
         },
       ],
     });

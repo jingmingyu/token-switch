@@ -14,6 +14,7 @@ import {
   clearTokenHubSyncLogs,
   type TokenHubSyncLogEntry,
 } from "@/lib/tokenhub/syncLogs";
+import type { TokenHubSyncAppDetail } from "@/lib/tokenhub/providers";
 import type { TokenHubProtocolName } from "@/lib/tokenhub/types";
 
 interface TokenHubSyncLogDialogProps {
@@ -33,9 +34,7 @@ function formatTime(value: number): string {
   }).format(value);
 }
 
-function protocolText(
-  protocols: TokenHubSyncLogEntry["result"]["details"][number]["protocols"],
-): string {
+function protocolText(protocols: TokenHubSyncAppDetail["protocols"]): string {
   const values = Object.entries(protocols).filter(([, count]) => count > 0);
   if (values.length === 0) return "无匹配协议";
 
@@ -46,6 +45,13 @@ function protocolText(
         " " +
         count,
     )
+    .join("、");
+}
+
+function protocolListText(protocols: TokenHubProtocolName[]): string {
+  if (protocols.length === 0) return "无";
+  return protocols
+    .map((protocol) => TOKEN_HUB_PROTOCOL_LABELS[protocol] || protocol)
     .join("、");
 }
 
@@ -106,37 +112,68 @@ export function TokenHubSyncLogDialog({
                     <div className="text-sm font-medium">
                       {formatTime(log.createdAt)}
                     </div>
-                    <div className="text-xs text-muted-foreground">
-                      新增 {log.result.added}，更新 {log.result.updated}，移除{" "}
-                      {log.result.removed}
-                      {log.result.skipped > 0
-                        ? "，跳过 " + log.result.skipped
-                        : ""}
-                    </div>
+                    {log.status === "failed" ? (
+                      <div className="rounded-md bg-red-500/10 px-2 py-1 text-xs font-medium text-red-500">
+                        同步失败
+                      </div>
+                    ) : log.result ? (
+                      <div className="text-xs text-muted-foreground">
+                        新增 {log.result.added}，更新 {log.result.updated}，移除{" "}
+                        {log.result.removed}
+                        {log.result.skipped > 0
+                          ? "，跳过 " + log.result.skipped
+                          : ""}
+                      </div>
+                    ) : null}
                   </div>
 
-                  <div className="mt-3 divide-y divide-border-default rounded-md border border-border-default bg-background/40">
-                    {log.result.details.map((detail) => (
-                      <div
-                        key={detail.appId}
-                        className="grid gap-2 px-3 py-2 text-sm sm:grid-cols-[120px_1fr]"
-                      >
-                        <div className="font-medium">{detail.appId}</div>
-                        <div className="min-w-0 text-muted-foreground">
-                          <div>
-                            新增 {detail.added} / 更新 {detail.updated} / 移除{" "}
-                            {detail.removed}
-                            {detail.skipped > 0
-                              ? " / 跳过 " + detail.skipped
-                              : ""}
-                          </div>
-                          <div className="mt-1 break-words text-xs">
-                            {protocolText(detail.protocols)}
+                  {log.status === "failed" ? (
+                    <div className="mt-3 rounded-md border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-red-500">
+                      {log.error?.unauthorized
+                        ? "登录已失效，请重新登录后再同步。"
+                        : log.error?.message || "同步失败"}
+                    </div>
+                  ) : log.result ? (
+                    <div className="mt-3 divide-y divide-border-default rounded-md border border-border-default bg-background/40">
+                      {log.result.details.map((detail) => (
+                        <div
+                          key={detail.appId}
+                          className="grid gap-2 px-3 py-2 text-sm sm:grid-cols-[120px_1fr]"
+                        >
+                          <div className="font-medium">{detail.appId}</div>
+                          <div className="min-w-0 text-muted-foreground">
+                            <div>
+                              新增 {detail.added} / 更新 {detail.updated} / 移除{" "}
+                              {detail.removed}
+                              {detail.skipped > 0
+                                ? " / 跳过 " + detail.skipped
+                                : ""}
+                            </div>
+                            <div className="mt-1 break-words text-xs">
+                              {protocolText(detail.protocols)}
+                            </div>
+                            {detail.noMatchReason && (
+                              <div className="mt-2 rounded-md bg-amber-500/10 px-2 py-1.5 text-xs text-amber-600 dark:text-amber-300">
+                                <div>{detail.noMatchReason}</div>
+                                <div className="mt-1">
+                                  客户端支持：
+                                  {protocolListText(detail.appProtocols)}
+                                </div>
+                                <div>
+                                  服务端端点：
+                                  {protocolListText(detail.availableProtocols)}
+                                </div>
+                                <div>
+                                  模型声明：
+                                  {protocolListText(detail.declaredProtocols)}
+                                </div>
+                              </div>
+                            )}
                           </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               ))
             )}
