@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildTokenHubProviderId,
   buildTokenHubProvidersForApp,
+  formatTokenHubSyncResult,
 } from "@/lib/tokenhub/providers";
+import { TOKEN_HUB_APP_PROTOCOLS } from "@/lib/tokenhub/protocols";
 import type { TokenHubClientResourcesResponse } from "@/lib/tokenhub/types";
 
 describe("TokenHub provider ids", () => {
@@ -56,9 +58,44 @@ describe("TokenHub provider protocol matching", () => {
     expect(buildTokenHubProvidersForApp(resources, "gemini")).toEqual([]);
   });
 
+  it("keeps client protocol support in the centralized TokenHub matrix", () => {
+    expect(TOKEN_HUB_APP_PROTOCOLS.opencode).toEqual([
+      "responses",
+      "chat",
+      "anthropic",
+      "gemini",
+    ]);
+    expect(TOKEN_HUB_APP_PROTOCOLS.openclaw).toContain("anthropic");
+    expect(TOKEN_HUB_APP_PROTOCOLS.gemini).toEqual(["gemini"]);
+  });
+
   it("includes the resource name in display names to disambiguate packages", () => {
     const [provider] = buildTokenHubProvidersForApp(resources, "opencode");
 
     expect(provider.name).toBe("TokenHub · minimax-m3 · MiniMax-M2 · chat");
+  });
+
+  it("formats sync details by app and protocol", () => {
+    const summary = formatTokenHubSyncResult({
+      added: 1,
+      updated: 2,
+      removed: 0,
+      skipped: 0,
+      details: [
+        {
+          appId: "opencode",
+          added: 1,
+          updated: 2,
+          removed: 0,
+          skipped: 0,
+          generated: 3,
+          protocols: { chat: 1, responses: 2 },
+        },
+      ],
+    });
+
+    expect(summary.title).toBe("TokenHub 同步完成：新增 1，更新 2，移除 0");
+    expect(summary.description).toContain("opencode：新增 1 / 更新 2 / 移除 0");
+    expect(summary.description).toContain("OpenAI Compatible 1");
   });
 });

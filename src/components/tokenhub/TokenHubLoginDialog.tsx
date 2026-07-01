@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, LogIn, UserPlus } from "lucide-react";
+import { CloudCog, Loader2, LogIn, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,7 +21,10 @@ import {
   sendTokenHubEmailCode,
   sendTokenHubPasswordResetCode,
 } from "@/lib/tokenhub/client";
-import { syncTokenHubProvidersForApps } from "@/lib/tokenhub/providers";
+import {
+  syncTokenHubProvidersForApps,
+  type TokenHubSyncResult,
+} from "@/lib/tokenhub/providers";
 import type { TokenHubAuthResponse } from "@/lib/tokenhub/types";
 
 interface TokenHubLoginDialogProps {
@@ -29,20 +32,21 @@ interface TokenHubLoginDialogProps {
   onOpenChange: (open: boolean) => void;
   onSynced?: () => void | Promise<void>;
   onAuthenticated?: (auth: TokenHubAuthResponse) => void;
+  onSyncResult?: (result: TokenHubSyncResult) => void;
 }
 
 type TokenHubAuthMode = "login" | "register" | "reset";
 
 function modeTitle(mode: TokenHubAuthMode): string {
-  if (mode === "register") return "创建 TokenHub 账户";
-  if (mode === "reset") return "重置 TokenHub 密码";
-  return "登录 TokenHub";
+  if (mode === "register") return "创建账户";
+  if (mode === "reset") return "重置密码";
+  return "登录";
 }
 
 function modeDescription(mode: TokenHubAuthMode): string {
-  if (mode === "register") return "创建账户后会自动登录，并导入你订阅的资源。";
+  if (mode === "register") return "创建账户后自动同步订阅资源。";
   if (mode === "reset") return "输入邮箱验证码后设置新密码，完成后回到登录。";
-  return "登录后会读取你订阅的资源，并导入为 TokenSwitch Provider。";
+  return "自动同步 TokenHub 订阅资源，并导入为 TokenSwitch Provider。";
 }
 
 export function TokenHubLoginDialog({
@@ -50,6 +54,7 @@ export function TokenHubLoginDialog({
   onOpenChange,
   onSynced,
   onAuthenticated,
+  onSyncResult,
 }: TokenHubLoginDialogProps) {
   const [mode, setMode] = useState<TokenHubAuthMode>("login");
   const [email, setEmail] = useState("");
@@ -59,7 +64,6 @@ export function TokenHubLoginDialog({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSendingCode, setIsSendingCode] = useState(false);
-
 
   useEffect(() => {
     if (!email.trim() || displayName.trim()) return;
@@ -100,9 +104,15 @@ export function TokenHubLoginDialog({
     try {
       const resources = await fetchTokenHubClientResources(authToken);
       const result = await syncTokenHubProvidersForApps(resources);
+      onSyncResult?.(result);
       await onSynced?.();
       toast.success(
-        "TokenHub 同步完成：新增 " + result.added + "，更新 " + result.updated + "，移除 " + result.removed,
+        "TokenHub 同步完成：新增 " +
+          result.added +
+          "，更新 " +
+          result.updated +
+          "，移除 " +
+          result.removed,
         { closeButton: true },
       );
       if (result.skipped > 0) {
@@ -305,26 +315,26 @@ export function TokenHubLoginDialog({
   const submitDisabled =
     mode === "register" ? !canRegister : mode === "reset" ? !canReset : !canLogin;
   const submitLabel =
-    mode === "register" ? "创建并导入" : mode === "reset" ? "重置密码" : "登录并导入";
+    mode === "register" ? "创建并同步" : mode === "reset" ? "重置密码" : "登录并同步";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md" zIndex="alert">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            {mode === "register" ? (
-              <UserPlus className="h-5 w-5 text-orange-500" />
-            ) : (
-              <LogIn className="h-5 w-5 text-orange-500" />
-            )}
+      <DialogContent className="max-w-md overflow-hidden p-0" zIndex="alert">
+        <DialogHeader className="border-b border-border-default bg-muted/25 px-6 py-5">
+          <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-orange-500/25 bg-orange-500/10 text-orange-500 shadow-sm shadow-orange-950/10">
+            <CloudCog className="h-5 w-5" />
+          </div>
+          <DialogTitle className="text-2xl">
             {modeTitle(mode)}
           </DialogTitle>
-          <DialogDescription>{modeDescription(mode)}</DialogDescription>
+          <DialogDescription className="text-base leading-6">
+            {modeDescription(mode)}
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 px-6 py-4">{renderAuthFields()}</div>
+        <div className="space-y-4 px-6 py-5">{renderAuthFields()}</div>
 
-        <DialogFooter>
+        <DialogFooter className="border-t border-border-default bg-muted/20 px-6 py-4">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             取消
           </Button>

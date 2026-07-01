@@ -6,6 +6,14 @@ import type {
   TokenHubGeneratedProvider,
   TokenHubProtocolName,
 } from "./types";
+import {
+  TOKEN_HUB_APP_PROTOCOLS,
+  TOKEN_HUB_HERMES_API_MODE_BY_PROTOCOL,
+  TOKEN_HUB_OPENCLAW_API_BY_PROTOCOL,
+  TOKEN_HUB_OPENCODE_NPM_BY_PROTOCOL,
+  TOKEN_HUB_PROTOCOL_LABELS,
+  TOKEN_HUB_SYNC_APP_IDS,
+} from "./protocols";
 
 function slug(value: string): string {
   return value
@@ -32,18 +40,8 @@ function supportedTokenHubProtocolsForApp(
       .map(([protocol]) => protocol as TokenHubProtocolName),
   );
 
-  const supportedByApp: Partial<Record<AppId, TokenHubProtocolName[]>> = {
-    codex: ["chat", "responses"],
-    claude: ["anthropic", "chat", "responses", "gemini"],
-    "claude-desktop": ["anthropic", "chat", "responses", "gemini"],
-    gemini: ["gemini"],
-    opencode: ["chat", "responses", "anthropic", "gemini"],
-    openclaw: ["chat", "responses", "anthropic", "gemini"],
-    hermes: ["chat", "responses", "anthropic"],
-  };
-
   return new Set(
-    (supportedByApp[appId] ?? []).filter((protocol) => available.has(protocol)),
+    TOKEN_HUB_APP_PROTOCOLS[appId].filter((protocol) => available.has(protocol)),
   );
 }
 
@@ -138,17 +136,8 @@ function buildSettingsConfig(
   }
 
   if (appId === "opencode") {
-    const npmPackage =
-      provider.protocol === "responses"
-        ? "@ai-sdk/openai"
-        : provider.protocol === "anthropic"
-          ? "@ai-sdk/anthropic"
-          : provider.protocol === "gemini"
-            ? "@ai-sdk/google"
-            : "@ai-sdk/openai-compatible";
-
     return {
-      npm: npmPackage,
+      npm: TOKEN_HUB_OPENCODE_NPM_BY_PROTOCOL[provider.protocol],
       name: provider.name,
       options: {
         baseURL: provider.baseURL,
@@ -164,19 +153,10 @@ function buildSettingsConfig(
   }
 
   if (appId === "openclaw") {
-    const api =
-      provider.protocol === "responses"
-        ? "openai-responses"
-        : provider.protocol === "gemini"
-          ? "google-generative-ai"
-        : provider.protocol === "anthropic"
-          ? "anthropic-messages"
-          : "openai-completions";
-
     return {
       baseUrl: provider.baseURL,
       apiKey: provider.apiKey,
-      api,
+      api: TOKEN_HUB_OPENCLAW_API_BY_PROTOCOL[provider.protocol],
       models: [
         {
           id: provider.model,
@@ -187,18 +167,11 @@ function buildSettingsConfig(
   }
 
   if (appId === "hermes") {
-    const apiMode =
-      provider.protocol === "responses"
-        ? "codex_responses"
-        : provider.protocol === "anthropic"
-          ? "anthropic_messages"
-          : "chat_completions";
-
     return {
       name: provider.name,
       base_url: provider.baseURL,
       api_key: provider.apiKey,
-      api_mode: apiMode,
+      api_mode: TOKEN_HUB_HERMES_API_MODE_BY_PROTOCOL[provider.protocol],
       models: [
         {
           id: provider.model,
@@ -264,7 +237,7 @@ function toProvider(
         appId === "claude" || appId === "claude-desktop"
           ? "ANTHROPIC_AUTH_TOKEN"
           : existing?.meta?.apiKeyField,
-      isFullUrl: true,
+      isFullUrl: undefined,
       claudeDesktopMode:
         appId === "claude-desktop" ? "proxy" : existing?.meta?.claudeDesktopMode,
       claudeDesktopModelRoutes:
@@ -285,16 +258,30 @@ export interface TokenHubSyncResult {
   updated: number;
   removed: number;
   skipped: number;
+  details: TokenHubSyncAppDetail[];
 }
 
-export const TOKEN_HUB_SYNC_APP_IDS: AppId[] = [
-  "codex",
-  "claude",
-  "claude-desktop",
-  "opencode",
-  "openclaw",
-  "hermes",
-];
+export interface TokenHubSyncAppDetail {
+  appId: AppId;
+  added: number;
+  updated: number;
+  removed: number;
+  skipped: number;
+  generated: number;
+  protocols: Partial<Record<TokenHubProtocolName, number>>;
+}
+
+function countProtocols(
+  providers: TokenHubGeneratedProvider[],
+): Partial<Record<TokenHubProtocolName, number>> {
+  return providers.reduce<Partial<Record<TokenHubProtocolName, number>>>(
+    (counts, provider) => {
+      counts[provider.protocol] = (counts[provider.protocol] ?? 0) + 1;
+      return counts;
+    },
+    {},
+  );
+}
 
 export async function syncTokenHubProvidersForApp(
   data: TokenHubClientResourcesResponse,
@@ -336,7 +323,23 @@ export async function syncTokenHubProvidersForApp(
 
   await providersApi.updateTrayMenu();
 
-  return { added, updated, removed, skipped };
+  return {
+    added,
+    updated,
+    removed,
+    skipped,
+    details: [
+      {
+        appId,
+        added,
+        updated,
+        removed,
+        skipped,
+        generated: generatedProviders.length,
+        protocols: countProtocols(generatedProviders),
+      },
+    ],
+  };
 }
 
 export async function syncTokenHubProvidersForApps(
@@ -348,6 +351,7 @@ export async function syncTokenHubProvidersForApps(
     updated: 0,
     removed: 0,
     skipped: 0,
+    details: [],
   };
 
   for (const appId of appIds) {
@@ -356,7 +360,65 @@ export async function syncTokenHubProvidersForApps(
     total.updated += result.updated;
     total.removed += result.removed;
     total.skipped += result.skipped;
+    total.details.push(...result.details);
   }
 
   return total;
+}
+
+export function formatTokenHubSyncResult(result: TokenHubSyncResult): {
+  title: string;
+  description?: string;
+} {
+  const title =
+    "TokenHub 同步完成：新增 " +
+    result.added +
+    "，更新 " +
+    result.updated +
+    "，移除 " +
+    result.removed +
+    (result.skipped > 0 ? "，跳过 " + result.skipped : "");
+
+  const activeDetails = result.details.filter(
+    (detail) =>
+      detail.generated > 0 ||
+      detail.added > 0 ||
+      detail.updated > 0 ||
+      detail.removed > 0 ||
+      detail.skipped > 0,
+  );
+
+  const description = activeDetails
+    .slice(0, 5)
+    .map((detail) => {
+      const protocolText = Object.entries(detail.protocols)
+        .map(
+          ([protocol, count]) =>
+            TOKEN_HUB_PROTOCOL_LABELS[protocol as TokenHubProtocolName] +
+            " " +
+            count,
+        )
+        .join("、");
+
+      return (
+        detail.appId +
+        "：新增 " +
+        detail.added +
+        " / 更新 " +
+        detail.updated +
+        " / 移除 " +
+        detail.removed +
+        (detail.skipped > 0 ? " / 跳过 " + detail.skipped : "") +
+        (protocolText ? "（" + protocolText + "）" : "")
+      );
+    })
+    .join("；");
+
+  return {
+    title,
+    description:
+      activeDetails.length > 5
+        ? description + "；+" + (activeDetails.length - 5) + " 个客户端"
+        : description || undefined,
+  };
 }
