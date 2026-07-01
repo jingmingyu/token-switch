@@ -178,6 +178,13 @@ export interface LocalProxyRequestOverrides {
 
 // 供应商元数据（字段名与后端一致，保持 snake_case）
 export interface ProviderMeta {
+  // TokenHub 导入来源标记，仅用于同步刷新时识别自动生成的 provider
+  source?: "tokenhub";
+  resourceId?: string;
+  tokenHubProtocol?: "chat" | "responses" | "anthropic" | "gemini";
+  tokenHubModel?: string;
+  tokenHubResourceName?: string;
+  tokenHubSyncedAt?: number;
   // 自定义端点：以 URL 为键，值为端点信息
   custom_endpoints?: Record<string, CustomEndpoint>;
   // 是否在切换/同步到 live 时应用通用配置片段

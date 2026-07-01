@@ -94,6 +94,7 @@ import ToolsPanel from "@/components/openclaw/ToolsPanel";
 import AgentsDefaultsPanel from "@/components/openclaw/AgentsDefaultsPanel";
 import OpenClawHealthBanner from "@/components/openclaw/OpenClawHealthBanner";
 import HermesMemoryPanel from "@/components/hermes/HermesMemoryPanel";
+import { TokenHubAccountButton } from "@/components/tokenhub/TokenHubAccountButton";
 
 type View =
   | "providers"
@@ -1540,6 +1541,12 @@ function App() {
                     >
                       <Plus className="w-5 h-5" />
                     </Button>
+                    <TokenHubAccountButton
+                      onSynced={async () => {
+                        await refetch();
+                        await queryClient.invalidateQueries({ queryKey: ["providers"] });
+                      }}
+                    />
                   </>
                 )}
               </div>
@@ -1561,6 +1568,7 @@ function App() {
         appId={activeApp}
         onSubmit={addProvider}
       />
+
 
       <EditProviderDialog
         open={Boolean(editingProvider)}
