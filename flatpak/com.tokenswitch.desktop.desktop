@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=CC Switch
+Name=Token Switch
 Comment=All-in-One Assistant for Claude Code, Codex & Gemini CLI
-Exec=cc-switch
-Icon=com.ccswitch.desktop
+Exec=token-switch
+Icon=com.tokenswitch.desktop
 Terminal=false
 Categories=Utility;Development;
 StartupNotify=true

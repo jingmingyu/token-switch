@@ -27,7 +27,7 @@ pub const OFFICIAL_PROXY_ROUTE_ID: &str = "cc-switch-official";
 /// 把内置 openai 改道到别的地址的顶层键。
 const OPENAI_BASE_URL: &str = "openai_base_url";
 /// CC Switch 生成的模型目录文件名。
-pub const CATALOG_FILENAME: &str = "cc-switch-model-catalog.json";
+pub const CATALOG_FILENAME: &str = "token-switch-model-catalog.json";
 pub use super::claude::PROXY_TOKEN_PLACEHOLDER;
 /// `web_search` 的禁用值。
 pub const WEB_SEARCH_DISABLED: &str = "disabled";
@@ -1211,7 +1211,7 @@ mod tests {
         let doc = apply_catalog("", Path::new("/home/user/.codex/config.toml"));
         assert_eq!(
             catalog_pointer(&doc),
-            "/home/user/.codex/cc-switch-model-catalog.json"
+            "/home/user/.codex/token-switch-model-catalog.json"
         );
     }
 
@@ -1238,7 +1238,7 @@ mod tests {
         let doc = apply_catalog("", Path::new(r"C:\Users\user\.codex\config.toml"));
         assert_eq!(
             catalog_pointer(&doc),
-            r"C:\Users\user\.codex\cc-switch-model-catalog.json"
+            r"C:\Users\user\.codex\token-switch-model-catalog.json"
         );
     }
 
@@ -1261,7 +1261,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     fn catalog_pointer_rewrites_an_absolute_pointer_to_the_bare_filename_in_wsl_mode() {
         // 4.0.27/4.0.28 已写下的绝对指针，下次写入时改回裸文件名。
-        let live = "model_catalog_json = 'C:\\Users\\user\\.codex\\cc-switch-model-catalog.json'\n\n[desktop]\nrunCodexInWindowsSubsystemForLinux = true\n";
+        let live = "model_catalog_json = 'C:\\Users\\user\\.codex\\token-switch-model-catalog.json'\n\n[desktop]\nrunCodexInWindowsSubsystemForLinux = true\n";
         let doc = apply_catalog(live, Path::new(r"C:\Users\user\.codex\config.toml"));
         assert_eq!(catalog_pointer(&doc), CATALOG_FILENAME);
     }
@@ -1273,7 +1273,7 @@ mod tests {
         let doc = apply_catalog(live, Path::new(r"C:\Users\user\.codex\config.toml"));
         assert_eq!(
             catalog_pointer(&doc),
-            r"C:\Users\user\.codex\cc-switch-model-catalog.json"
+            r"C:\Users\user\.codex\token-switch-model-catalog.json"
         );
     }
 
@@ -1286,7 +1286,7 @@ mod tests {
         let doc = apply_catalog(live, Path::new("/home/user/.codex/config.toml"));
         assert_eq!(
             catalog_pointer(&doc),
-            "/home/user/.codex/cc-switch-model-catalog.json"
+            "/home/user/.codex/token-switch-model-catalog.json"
         );
     }
 
@@ -1303,7 +1303,7 @@ mod tests {
     fn switching_away_removes_an_absolute_catalog_pointer() {
         // 归属判定按文件名比较：绝对形态的指针同样被认成 cc-switch 的，
         // 切到没有目录的供应商时照删（live 里两种形态都可能留下）。
-        let live = "model_catalog_json = \"/home/user/.codex/cc-switch-model-catalog.json\"\n";
+        let live = "model_catalog_json = \"/home/user/.codex/token-switch-model-catalog.json\"\n";
         let doc = apply(RouteWrite::Default, live);
         assert!(doc.get(MODEL_CATALOG_JSON).is_none());
     }
@@ -1320,7 +1320,7 @@ mod tests {
     #[test]
     fn the_official_proxy_route_stays_in_the_built_in_openai_bucket() {
         // 旧版写的 cc-switch-official 表删掉；第三方留下的 custom 表改成休眠形态。
-        let live = "model_provider = \"cc-switch-official\"\nopenai_base_url = \"https://stale.example/v1\"\nmodel = \"gpt-5.5\"\n\n[model_providers.cc-switch-official]\nname = \"OpenAI\"\nbase_url = \"http://127.0.0.1:15721/v1\"\nrequires_openai_auth = true\n\n[model_providers.custom]\nname = \"custom\"\nbase_url = \"https://relay.example/v1\"\nexperimental_bearer_token = \"sk-relay\"\n";
+        let live = "model_provider = \"cc-switch-official\"\nopenai_base_url = \"https://stale.example/v1\"\nmodel = \"gpt-5.5\"\n\n[model_providers.token-switch-official]\nname = \"OpenAI\"\nbase_url = \"http://127.0.0.1:15721/v1\"\nrequires_openai_auth = true\n\n[model_providers.custom]\nname = \"custom\"\nbase_url = \"https://relay.example/v1\"\nexperimental_bearer_token = \"sk-relay\"\n";
         let doc = apply(official_proxy(false), live);
         assert!(doc.get("model_provider").is_none(), "{doc}");
         assert_eq!(doc["openai_base_url"].as_str(), Some(PROXY));

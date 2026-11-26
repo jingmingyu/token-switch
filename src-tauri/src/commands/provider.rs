@@ -74,6 +74,7 @@ pub async fn add_provider(
     provider: Provider,
     #[allow(non_snake_case)] addToLive: Option<bool>,
     #[allow(non_snake_case)] editorSave: Option<EditorSave>,
+    #[allow(non_snake_case)] skipInitialSwitch: Option<bool>,
 ) -> Result<bool, String> {
     let app_type = AppType::from_str(&app)?;
     let add_to_live = addToLive.unwrap_or(true);
@@ -81,6 +82,10 @@ pub async fn add_provider(
         let state = app_handle
             .try_state::<AppState>()
             .ok_or_else(|| "应用状态不可用".to_string())?;
+        if skipInitialSwitch == Some(true) {
+            return ProviderService::add_without_switching(state.inner(), app_type, provider)
+                .map_err(|e| e.to_string());
+        }
         if app_type == AppType::Agy && add_to_live {
             return agy_direct::save_from_editor(
                 state.inner(),

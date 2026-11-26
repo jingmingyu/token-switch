@@ -46,6 +46,7 @@ import { HoverTip } from "@/components/ui/hover-tip";
 import { DRAG_REGION_ATTR, DRAG_REGION_STYLE, isMac } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import ccswitchLogo from "@/assets/icons/logo.svg";
+import { TokenHubAccountButton } from "@/components/tokenhub/TokenHubAccountButton";
 import { APP_DISPLAY_NAME, AppGlyph } from "./AppGlyph";
 
 const NO_DRAG = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
@@ -61,6 +62,7 @@ interface SidebarProps {
   onSelectPage: (page: GlobalPage | "settings") => void;
   onSelectSettingsSection: (section: SettingsSection) => void;
   onExitSettings: () => void;
+  onTokenHubSynced?: () => void | Promise<void>;
   /** 打开了「启动时检查应用更新」并且查到了新版本 */
   appsUpdateAvailable?: boolean;
 }
@@ -101,6 +103,17 @@ export function Sidebar(props: SidebarProps) {
       ) : (
         <MainDirectory {...props} collapsed={collapsed} />
       )}
+      <div
+        className={cn(
+          "flex shrink-0 border-t border-border px-2 py-2",
+          collapsed && "justify-center",
+        )}
+      >
+        <TokenHubAccountButton
+          compact={collapsed}
+          onSynced={props.onTokenHubSynced}
+        />
+      </div>
     </nav>
   );
 }
@@ -152,7 +165,7 @@ function SidebarTopBar({
             className="pointer-events-none h-5 w-5 shrink-0"
           />
           <span className="pointer-events-none me-auto min-w-0 truncate text-strong font-semibold text-fg-1">
-            CC Switch
+            Token Switch
           </span>
           {toggleButton}
         </div>
@@ -197,7 +210,7 @@ function SidebarTopBar({
             className="h-[22px] w-[22px] shrink-0"
           />
           <span className="truncate text-strong font-semibold text-fg-1">
-            CC Switch
+            Token Switch
           </span>
         </span>
       )}
@@ -770,7 +783,7 @@ function SettingsDirectory({
       </div>
       {!collapsed && version && (
         <div className="shrink-0 px-4 pb-4 text-caption text-fg-3">
-          CC Switch v{version}
+          Token Switch v{version}
         </div>
       )}
     </>

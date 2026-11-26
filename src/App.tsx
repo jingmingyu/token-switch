@@ -78,6 +78,7 @@ import {
   type View,
 } from "@/lib/navigation";
 import { Sidebar } from "@/components/shell/Sidebar";
+import { TokenHubNotificationSync } from "@/components/tokenhub/TokenHubNotificationSync";
 import { useUpdate } from "@/contexts/UpdateContext";
 import { AutoUpdatePrompt } from "@/components/AutoUpdatePrompt";
 import { NewLayoutDialog } from "@/components/shell/NewLayoutDialog";
@@ -228,6 +229,9 @@ const getInitialApp = (): AppId => {
 function App() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const refreshTokenHubProviders = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["providers"] });
+  }, [queryClient]);
   const { hasUpdate } = useUpdate();
 
   const [activeApp, setActiveApp] = useState<AppId>(getInitialApp);
@@ -1927,6 +1931,7 @@ function App() {
     <WindowControlsContext.Provider
       value={useAppWindowControls ? <WindowControls /> : null}
     >
+      <TokenHubNotificationSync onResourcesSynced={refreshTokenHubProviders} />
       <div className="flex h-screen overflow-hidden bg-app text-fg-1 selection:bg-action/25">
         <Sidebar
           activeApp={activeApp}
@@ -1940,6 +1945,7 @@ function App() {
             setSettingsSection(section);
           }}
           onExitSettings={exitSettings}
+          onTokenHubSynced={refreshTokenHubProviders}
           appsUpdateAvailable={
             checkToolUpdatesOnStartup && toolUpdatesAvailable
           }

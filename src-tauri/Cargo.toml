@@ -1,10 +1,10 @@
 [package]
-name = "cc-switch"
+name = "token-switch"
 version = "4.0.42"
 description = "All-in-One Assistant for Claude Code, Codex & Gemini CLI"
 authors = ["Jason Young"]
 license = "MIT"
-repository = "https://github.com/farion1231/cc-switch"
+repository = "https://github.com/jingmingyu/token-switch"
 edition = "2021"
 rust-version = "1.85.0"
 
@@ -18,7 +18,7 @@ crate-type = ["rlib"]
 doctest = false
 
 [[bin]]
-name = "cc-switch"
+name = "token-switch"
 path = "src/main.rs"
 # main.rs 仅负责启动入口（0 个单元测试）；关闭 test 目标避免 cargo test / nextest 多编多链一个测试二进制。
 test = false
@@ -37,6 +37,7 @@ log = "0.4"
 chrono = { version = "0.4", features = ["serde"] }
 tauri = { version = "2.8.2", features = ["tray-icon", "protocol-asset", "image-png", "macos-private-api"] }
 tauri-plugin-log = "2"
+tauri-plugin-notification = "~2.3.0"
 tauri-plugin-opener = "2"
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2"

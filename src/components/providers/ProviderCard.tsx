@@ -601,6 +601,16 @@ export function ProviderCard({
             {presentation.chips.map((chip) => (
               <CardChipBadge key={chip.key} chip={chip} />
             ))}
+            {provider.meta?.source === "tokenhub" && (
+              <CardChipBadge
+                chip={{
+                  key: "tokenhub-managed",
+                  label: t("tokenHub.managed"),
+                  tone: "outline",
+                  title: t("tokenHub.managedHint"),
+                }}
+              />
+            )}
             {agyAccount && agyAccount.id === activeAgyAccountId && (
               <CardChipBadge
                 chip={{

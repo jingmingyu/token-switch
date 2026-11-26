@@ -31,7 +31,7 @@
 //! | 20 | 进入代理不写 auth.json；第三方路由契约用字面值 `PROXY_MANAGED` | 已有 `codex_official_to_deepseek_then_takeover_...` |
 //! | 21 | 代理下官方路由不写占位凭据，客户端带自己的真实登录 | crate 内：`mode::controller` 的 `codex_routes_between_official_and_third_party_contracts` |
 //! | 22 | 退出代理不覆盖用户此刻的登录状态（期间登出就保持登出，重新登录就保留新登录） | 本文件 |
-//! | 23 | `model_catalog_json` 是关键字段：卡里自带的指针随卡写入；否则有生成的目录写 `cc-switch-model-catalog.json`，没有就删；live 里手写的值不保留 | 本文件 |
+//! | 23 | `model_catalog_json` 是关键字段：卡里自带的指针随卡写入；否则有生成的目录写 `token-switch-model-catalog.json`，没有就删；live 里手写的值不保留 | 本文件 |
 //! | 24 | `web_search = "disabled"` 只删 CC Switch 写的哨兵值，用户的其他值保留 | 本文件 |
 //! | 25 | auth.json 删不掉时切换照常成功，返回 `codex_auth_cleanup_failed` 警告 | 本文件 |
 //!
@@ -429,7 +429,7 @@ fn normalization_never_overwrites_a_user_table() {
     let _guard = test_mutex().lock().unwrap_or_else(|e| e.into_inner());
     reset_test_fs();
     set_login_preservation(false);
-    let user_table = "[model_providers.cc-switch]\nname = \"Mine\"\nbase_url = \"https://mine.example/v1\"\nwire_api = \"responses\"\nhttp_headers = { X-Tenant = \"t1\" }\n";
+    let user_table = "[model_providers.token-switch]\nname = \"Mine\"\nbase_url = \"https://mine.example/v1\"\nwire_api = \"responses\"\nhttp_headers = { X-Tenant = \"t1\" }\n";
     let state = setup(
         vec![codex(
             "legacy",
@@ -669,13 +669,13 @@ fn model_catalog_pointer_ownership() {
         live_config()["model_catalog_json"].as_str(),
         Some(
             get_codex_config_path()
-                .with_file_name("cc-switch-model-catalog.json")
+                .with_file_name("token-switch-model-catalog.json")
                 .to_string_lossy()
                 .as_ref()
         )
     );
     assert!(get_codex_config_path()
-        .with_file_name("cc-switch-model-catalog.json")
+        .with_file_name("token-switch-model-catalog.json")
         .exists());
 
     switch(&state, "plain").expect("switch to plain");
@@ -701,7 +701,7 @@ fn model_catalog_pointer_ownership() {
         live_config()["model_catalog_json"].as_str(),
         Some(
             get_codex_config_path()
-                .with_file_name("cc-switch-model-catalog.json")
+                .with_file_name("token-switch-model-catalog.json")
                 .to_string_lossy()
                 .as_ref()
         ),

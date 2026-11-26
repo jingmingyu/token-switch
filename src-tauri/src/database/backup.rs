@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use tempfile::{Builder, NamedTempFile};
 
 const CC_SWITCH_SQL_EXPORT_HEADER: &str = "-- CC Switch SQLite 导出";
+const TOKEN_SWITCH_SQL_EXPORT_HEADER: &str = "-- Token Switch SQLite 导出";
 
 /// SQL 导入允许的最大体积（与云同步产物上限保持一致，防止超大文件触发 OOM）。
 const MAX_SQL_IMPORT_BYTES: u64 = crate::services::sync_protocol::MAX_SYNC_ARTIFACT_BYTES;
@@ -43,7 +44,7 @@ fn lock_backup_file_operations() -> BackupFileOperationGuard {
 
 /// Backups are built under this prefix with a `.tmp` suffix, then published
 /// as `*.db`. Only a crashed backup leaves such a file behind.
-const BACKUP_TEMP_PREFIX: &str = ".cc-switch-backup-";
+const BACKUP_TEMP_PREFIX: &str = ".token-switch-backup-";
 /// A backup temp file is written continuously while its backup runs, so one
 /// that has not changed for this long belongs to no running backup.
 const ORPHAN_BACKUP_TEMP_MIN_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
@@ -409,14 +410,16 @@ impl Database {
 
     fn validate_cc_switch_sql_export(sql: &str) -> Result<(), AppError> {
         let trimmed = sql.trim_start();
-        if trimmed.starts_with(CC_SWITCH_SQL_EXPORT_HEADER) {
+        if trimmed.starts_with(TOKEN_SWITCH_SQL_EXPORT_HEADER)
+            || trimmed.starts_with(CC_SWITCH_SQL_EXPORT_HEADER)
+        {
             return Ok(());
         }
 
         Err(AppError::localized(
             "backup.sql.invalid_format",
-            "仅支持导入由 CC Switch 导出的 SQL 备份文件。",
-            "Only SQL backups exported by CC Switch are supported.",
+            "仅支持导入由 Token Switch 或 CC Switch 导出的 SQL 备份文件。",
+            "Only SQL backups exported by Token Switch or CC Switch are supported.",
         ))
     }
 
@@ -641,7 +644,7 @@ impl Database {
     where
         F: FnOnce(&Path, &Path) -> Result<(), AppError>,
     {
-        let db_path = get_app_config_dir().join("cc-switch.db");
+        let db_path = get_app_config_dir().join("token-switch.db");
         if !db_path.exists() {
             return Ok(None);
         }
@@ -831,7 +834,7 @@ impl Database {
         Ok(())
     }
 
-    /// 删除崩溃遗留的备份临时文件（`.cc-switch-backup-*.tmp` 及其旁路文件）。
+    /// 删除崩溃遗留的备份临时文件（`.token-switch-backup-*.tmp` 及其旁路文件）。
     /// 进行中的备份持有备份文件操作锁并持续写入临时文件，所以持锁时只有超过
     /// `ORPHAN_BACKUP_TEMP_MIN_AGE` 未修改的临时文件才会被删除。
     fn remove_orphan_backup_temp_files(_backup_file_guard: &BackupFileOperationGuard, dir: &Path) {
@@ -949,7 +952,7 @@ impl Database {
             .unwrap_or(0);
 
         output.push_str(&format!(
-            "-- CC Switch SQLite 导出\n-- 生成时间: {timestamp}\n-- user_version: {user_version}\n"
+            "{TOKEN_SWITCH_SQL_EXPORT_HEADER}\n-- 生成时间: {timestamp}\n-- user_version: {user_version}\n"
         ));
         output.push_str("PRAGMA foreign_keys=OFF;\n");
         output.push_str(&format!("PRAGMA user_version={user_version};\n"));

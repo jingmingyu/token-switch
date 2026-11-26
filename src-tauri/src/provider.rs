@@ -51,7 +51,7 @@ pub struct Provider {
     /// 备注信息
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
-    /// 供应商元数据（不写入 live 配置，仅存于 ~/.cc-switch/config.json）
+    /// 供应商元数据（不写入 live 配置，仅存于 ~/.token-switch/config.json）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meta: Option<ProviderMeta>,
     /// 图标名称（如 "openai", "anthropic"）
@@ -556,6 +556,18 @@ impl LocalProxyRequestOverrides {
 /// 供应商元数据
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ProviderMeta {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(rename = "resourceId", skip_serializing_if = "Option::is_none")]
+    pub resource_id: Option<String>,
+    #[serde(rename = "tokenHubProtocol", skip_serializing_if = "Option::is_none")]
+    pub token_hub_protocol: Option<String>,
+    #[serde(rename = "tokenHubModel", skip_serializing_if = "Option::is_none")]
+    pub token_hub_model: Option<String>,
+    #[serde(rename = "tokenHubResourceName", skip_serializing_if = "Option::is_none")]
+    pub token_hub_resource_name: Option<String>,
+    #[serde(rename = "tokenHubSyncedAt", skip_serializing_if = "Option::is_none")]
+    pub token_hub_synced_at: Option<i64>,
     /// 自定义端点列表（按 URL 去重存储）
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub custom_endpoints: HashMap<String, crate::settings::CustomEndpoint>,

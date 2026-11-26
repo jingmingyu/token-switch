@@ -1291,7 +1291,7 @@ impl Database {
             .map_err(|e| AppError::Database(format!("序列化旧 skills 快照失败: {e}")))?;
 
         // 标记：需要在启动后从文件系统扫描并重建 Skills 数据
-        // 说明：v3 结构将 Skills 的 SSOT 迁移到 ~/.cc-switch/skills/，
+        // 说明：v3 结构将 Skills 的 SSOT 迁移到 ~/.token-switch/skills/，
         // 旧表只存“安装记录”，无法直接无损迁移到新结构，因此改为启动后扫描 app 目录导入。
         let _ = conn.execute(
             "INSERT OR REPLACE INTO settings (key, value) VALUES ('skills_ssot_migration_pending', 'true')",
@@ -4142,6 +4142,57 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tokenhub_v3_rows_survive_the_v4_schema_upgrade() -> Result<(), AppError> {
+        let conn = Connection::open_in_memory()?;
+        Database::create_tables_on_conn(&conn)?;
+        Database::set_user_version(&conn, 11)?;
+        let managed_id = "tokenhub-resource-chat-model";
+        let auth = r#"{"v":1,"nonce":"fixture","data":"fixture"}"#;
+        let managed_meta = r#"{"source":"tokenhub","resourceId":"resource","tokenHubProtocol":"chat","tokenHubModel":"model"}"#;
+        conn.execute_batch(
+            "INSERT INTO providers (id, app_type, name, settings_config)
+             VALUES ('manual', 'opencode', 'Manual', '{}');",
+        )?;
+        conn.execute(
+            "INSERT INTO providers (id, app_type, name, settings_config, meta)
+             VALUES (?1, 'opencode', 'Managed', '{}', ?2)",
+            [managed_id, managed_meta],
+        )?;
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('tokenhub_auth', ?1)",
+            [auth],
+        )?;
+
+        Database::apply_schema_migrations_on_conn(&conn)?;
+
+        assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+        let meta: String = conn.query_row(
+            "SELECT meta FROM providers WHERE id = ?1 AND app_type = 'opencode'",
+            [managed_id],
+            |row| row.get(0),
+        )?;
+        let meta: crate::provider::ProviderMeta = serde_json::from_str(&meta).unwrap();
+        assert_eq!(meta.source.as_deref(), Some("tokenhub"));
+        assert_eq!(meta.resource_id.as_deref(), Some("resource"));
+        assert_eq!(meta.token_hub_model.as_deref(), Some("model"));
+        assert_eq!(
+            conn.query_row(
+                "SELECT value FROM settings WHERE key = 'tokenhub_auth'",
+                [],
+                |row| row.get::<_, String>(0)
+            )?,
+            auth
+        );
+        assert_eq!(
+            conn.query_row("SELECT COUNT(*) FROM providers WHERE id = 'manual'", [], |row| {
+                row.get::<_, i64>(0)
+            })?,
+            1
+        );
+        Ok(())
+    }
 
     #[test]
     fn migrate_v23_to_v24_preserves_existing_session_cursors() -> Result<(), AppError> {

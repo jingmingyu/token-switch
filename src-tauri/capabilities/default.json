@@ -18,6 +18,7 @@
     "core:webview:allow-set-webview-zoom",
     "process:allow-exit",
     "process:allow-restart",
-    "dialog:default"
+    "dialog:default",
+    "notification:default"
   ]
 }

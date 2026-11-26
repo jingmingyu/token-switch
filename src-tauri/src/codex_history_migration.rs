@@ -57,6 +57,7 @@ const LEGACY_CC_SWITCH_CODEX_MODEL_PROVIDER_ID: &str = "ccswitch";
 // so local history can be bucketed under the current custom provider id.
 const CC_SWITCH_LEGACY_CODEX_MODEL_PROVIDER_IDS: &[&str] = &[
     LEGACY_CC_SWITCH_CODEX_MODEL_PROVIDER_ID,
+    "tokenswitch",
     "aicodemirror",
     "aicoding",
     "aigocode",
@@ -206,7 +207,7 @@ pub fn maybe_migrate_codex_provider_template_bucket(
 /// 没有 openai 线程就跳过；读不到 state DB 时退回「每个 Codex 目录只全扫一次」。
 /// custom 桶里官方与第三方会话无法区分，自动逻辑绝不反向搬回；
 /// 用户可在关闭开关时选择按备份账本精确还原（见 `restore_codex_official_history_from_backups`）。
-/// 迁移前 jsonl / state DB 均备份到 `~/.cc-switch/backups/codex-official-history-unify-v1/`。
+/// 迁移前 jsonl / state DB 均备份到 `~/.token-switch/backups/codex-official-history-unify-v1/`。
 pub fn maybe_migrate_codex_official_history_to_unified_bucket(
 ) -> Result<CodexHistoryProviderBucketMigrationOutcome, AppError> {
     if !crate::settings::unify_codex_session_history() {
@@ -964,6 +965,7 @@ fn legacy_codex_model_provider_id_from_normalized_config(config_text: &str) -> O
         .map(str::trim)?;
     if provider_id != CC_SWITCH_CODEX_MODEL_PROVIDER_ID
         && provider_id != LEGACY_CC_SWITCH_CODEX_MODEL_PROVIDER_ID
+        && provider_id != "tokenswitch"
     {
         return None;
     }
@@ -3099,7 +3101,7 @@ model_provider = "aihubmix"
         fs::create_dir_all(&codex_dir).expect("create codex dir");
         fs::write(
             codex_dir.join("config.toml"),
-            "[profiles.legacy]\nmodel_provider = \"cc-switch-official\"\n\n[model_providers.cc-switch-official]\nname = \"OpenAI\"\nrequires_openai_auth = true\n",
+            "[profiles.legacy]\nmodel_provider = \"cc-switch-official\"\n\n[model_providers.token-switch-official]\nname = \"OpenAI\"\nrequires_openai_auth = true\n",
         )
         .expect("write config");
         let state_db = codex_dir.join(CODEX_STATE_DB_FILENAME);
@@ -3132,7 +3134,7 @@ model_provider = "aihubmix"
             id
         ));
         assert!(!codex_config_selects_provider(
-            "model_provider = \"custom\"\n\n[model_providers.cc-switch-official]\nname = \"OpenAI\"\n",
+            "model_provider = \"custom\"\n\n[model_providers.token-switch-official]\nname = \"OpenAI\"\n",
             id
         ));
         assert!(!codex_config_selects_provider("not = [valid", id));

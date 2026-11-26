@@ -123,6 +123,15 @@ export const providersApi = {
     });
   },
 
+  async addWithoutSwitching(provider: Provider, appId: AppId): Promise<boolean> {
+    return await invoke("add_provider", {
+      provider,
+      app: appId,
+      addToLive: false,
+      skipInitialSwitch: true,
+    });
+  },
+
   async update(
     provider: Provider,
     appId: AppId,
