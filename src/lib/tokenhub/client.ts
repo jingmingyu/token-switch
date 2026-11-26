@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   TokenHubAuthResponse,
+  TokenHubClientNotificationsResponse,
   TokenHubClientResourcesResponse,
   TokenHubUser,
 } from "./types";
@@ -120,6 +121,26 @@ export async function fetchTokenHubClientResources(
     {
       method: "GET",
       token,
+    },
+  );
+}
+
+export async function fetchTokenHubClientNotifications(params: {
+  token: string;
+  cursor?: string | null;
+  limit?: number;
+}): Promise<TokenHubClientNotificationsResponse> {
+  const searchParams = new URLSearchParams();
+  searchParams.set("limit", String(params.limit ?? 50));
+  if (params.cursor) {
+    searchParams.set("cursor", params.cursor);
+  }
+
+  return tokenHubRequest<TokenHubClientNotificationsResponse>(
+    "/api/user/client-notifications?" + searchParams.toString(),
+    {
+      method: "GET",
+      token: params.token,
     },
   );
 }

@@ -46,6 +46,25 @@ export interface TokenHubAuthResponse {
   user: TokenHubUser;
 }
 
+export type TokenHubNotificationSeverity = "info" | "success" | "warning";
+
+export interface TokenHubNotificationItem {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  severity: TokenHubNotificationSeverity;
+  payload_json?: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface TokenHubClientNotificationsResponse {
+  items: TokenHubNotificationItem[];
+  next_cursor?: string | null;
+  has_more: boolean;
+  poll_after_seconds: number;
+}
+
 export interface TokenHubGeneratedProvider {
   id: string;
   name: string;

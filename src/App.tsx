@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
@@ -95,6 +95,7 @@ import AgentsDefaultsPanel from "@/components/openclaw/AgentsDefaultsPanel";
 import OpenClawHealthBanner from "@/components/openclaw/OpenClawHealthBanner";
 import HermesMemoryPanel from "@/components/hermes/HermesMemoryPanel";
 import { TokenHubAccountButton } from "@/components/tokenhub/TokenHubAccountButton";
+import { TokenHubNotificationSync } from "@/components/tokenhub/TokenHubNotificationSync";
 
 type View =
   | "providers"
@@ -275,6 +276,10 @@ function App() {
   const { data, isLoading, refetch } = useProvidersQuery(activeApp, {
     isProxyRunning,
   });
+  const handleTokenHubSynced = useCallback(async () => {
+    await refetch();
+    await queryClient.invalidateQueries({ queryKey: ["providers"] });
+  }, [queryClient, refetch]);
   const providers = useMemo(() => data?.providers ?? {}, [data]);
   const currentProviderId = data?.currentProviderId ?? "";
   const isOpenClawView =
@@ -1113,6 +1118,7 @@ function App() {
           }}
         />
       )}
+      <TokenHubNotificationSync onResourcesSynced={handleTokenHubSynced} />
 
       <header
         className="fixed z-50 w-full transition-all duration-300 bg-background/80 backdrop-blur-md"
@@ -1542,10 +1548,7 @@ function App() {
                       <Plus className="w-5 h-5" />
                     </Button>
                     <TokenHubAccountButton
-                      onSynced={async () => {
-                        await refetch();
-                        await queryClient.invalidateQueries({ queryKey: ["providers"] });
-                      }}
+                      onSynced={handleTokenHubSynced}
                     />
                   </>
                 )}

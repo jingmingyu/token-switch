@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ClipboardList, LogIn, Loader2, LogOut, RefreshCw } from "lucide-react";
+import { Bell, ClipboardList, LogIn, Loader2, LogOut, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,15 @@ import {
   type StoredTokenHubAuth,
 } from "@/lib/tokenhub/client";
 import {
+  emitTokenHubAuthChanged,
+  isTauriRuntime,
+  TOKEN_HUB_NOTIFICATION_HISTORY_CHANGED_EVENT,
+} from "@/lib/tokenhub/events";
+import {
+  loadTokenHubNotificationHistory,
+  type TokenHubNotificationHistoryEntry,
+} from "@/lib/tokenhub/notifications";
+import {
   syncTokenHubProvidersForApps,
   type TokenHubSyncResult,
 } from "@/lib/tokenhub/providers";
@@ -28,6 +37,7 @@ import {
 } from "@/lib/tokenhub/syncLogs";
 import type { TokenHubClientResourcesResponse } from "@/lib/tokenhub/types";
 import { TokenHubLoginDialog } from "./TokenHubLoginDialog";
+import { TokenHubNotificationHistoryDialog } from "./TokenHubNotificationHistoryDialog";
 import { TokenHubSyncLogDialog } from "./TokenHubSyncLogDialog";
 
 interface TokenHubAccountButtonProps {
@@ -45,19 +55,56 @@ export function TokenHubAccountButton({
   const [auth, setAuth] = useState<StoredTokenHubAuth | null>(null);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [isLogOpen, setIsLogOpen] = useState(false);
+  const [isNotificationHistoryOpen, setIsNotificationHistoryOpen] =
+    useState(false);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [syncLogs, setSyncLogs] = useState<TokenHubSyncLogEntry[]>([]);
+  const [notificationHistory, setNotificationHistory] = useState<
+    TokenHubNotificationHistoryEntry[]
+  >([]);
 
   const reloadAuth = useCallback(async () => {
-    setAuth(await loadTokenHubAuth());
+    if (!isTauriRuntime()) return;
+
+    try {
+      const nextAuth = await loadTokenHubAuth();
+      setAuth(nextAuth);
+      setNotificationHistory(
+        nextAuth?.user.id ? loadTokenHubNotificationHistory(nextAuth.user.id) : [],
+      );
+    } catch (error) {
+      console.warn("[TokenHub] Failed to load stored auth", error);
+      setAuth(null);
+      setNotificationHistory([]);
+    }
   }, []);
 
   useEffect(() => {
     void reloadAuth();
     setSyncLogs(loadTokenHubSyncLogs());
   }, [reloadAuth]);
+
+  useEffect(() => {
+    const updateHistory = () => {
+      setNotificationHistory(
+        auth?.user.id ? loadTokenHubNotificationHistory(auth.user.id) : [],
+      );
+    };
+
+    updateHistory();
+    window.addEventListener(
+      TOKEN_HUB_NOTIFICATION_HISTORY_CHANGED_EVENT,
+      updateHistory,
+    );
+    return () => {
+      window.removeEventListener(
+        TOKEN_HUB_NOTIFICATION_HISTORY_CHANGED_EVENT,
+        updateHistory,
+      );
+    };
+  }, [auth?.user.id]);
 
   const displayName = useMemo(
     () => auth?.user.display_name || auth?.user.email || "TokenHub",
@@ -103,6 +150,7 @@ export function TokenHubAccountButton({
       if (unauthorized) {
         await clearTokenHubAuth();
         setAuth(null);
+        emitTokenHubAuthChanged();
         toast.error("TokenHub 登录已失效，请重新登录");
       } else {
         toast.error("TokenHub 同步失败：" + message);
@@ -123,7 +171,9 @@ export function TokenHubAccountButton({
       await clearTokenHubAuth();
       clearTokenHubSyncLogs();
       setSyncLogs([]);
+      setNotificationHistory([]);
       setAuth(null);
+      emitTokenHubAuthChanged();
       await onSynced?.();
       toast.success(
         "已退出 TokenHub，并移除 " + result.removed + " 个托管配置",
@@ -154,10 +204,18 @@ export function TokenHubAccountButton({
         <TokenHubLoginDialog
           open={isLoginOpen}
           onOpenChange={setIsLoginOpen}
-          onAuthenticated={(nextAuth) => setAuth(nextAuth)}
+          onAuthenticated={(nextAuth) => {
+            setAuth(nextAuth);
+            setNotificationHistory(loadTokenHubNotificationHistory(nextAuth.user.id));
+            emitTokenHubAuthChanged();
+          }}
           onSyncResult={recordSyncResult}
           onSyncFailure={recordSyncFailure}
-          onAuthInvalid={() => setAuth(null)}
+          onAuthInvalid={() => {
+            setAuth(null);
+            setNotificationHistory([]);
+            emitTokenHubAuthChanged();
+          }}
           onSynced={onSynced}
         />
       </>
@@ -223,6 +281,19 @@ export function TokenHubAccountButton({
             <Button
               variant="ghost"
               className="w-full justify-start gap-2"
+              onClick={() => setIsNotificationHistoryOpen(true)}
+            >
+              <Bell className="h-4 w-4" />
+              通知历史
+              {notificationHistory.length > 0 ? (
+                <span className="ml-auto rounded-full bg-orange-500/15 px-2 py-0.5 text-xs text-orange-600 dark:text-orange-300">
+                  {notificationHistory.length}
+                </span>
+              ) : null}
+            </Button>
+            <Button
+              variant="ghost"
+              className="w-full justify-start gap-2"
               onClick={() => setIsLogOpen(true)}
             >
               <ClipboardList className="h-4 w-4" />
@@ -262,6 +333,13 @@ export function TokenHubAccountButton({
         onOpenChange={setIsLogOpen}
         logs={syncLogs}
         onLogsChange={setSyncLogs}
+      />
+      <TokenHubNotificationHistoryDialog
+        open={isNotificationHistoryOpen}
+        onOpenChange={setIsNotificationHistoryOpen}
+        userId={auth.user.id}
+        history={notificationHistory}
+        onHistoryChange={setNotificationHistory}
       />
       <ConfirmDialog
         isOpen={isLogoutConfirmOpen}

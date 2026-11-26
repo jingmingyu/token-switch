@@ -23,6 +23,7 @@ import {
   sendTokenHubEmailCode,
   sendTokenHubPasswordResetCode,
 } from "@/lib/tokenhub/client";
+import { emitTokenHubAuthChanged } from "@/lib/tokenhub/events";
 import {
   syncTokenHubProvidersForApps,
   type TokenHubSyncResult,
@@ -132,6 +133,7 @@ export function TokenHubLoginDialog({
       if (unauthorized) {
         await clearTokenHubAuth();
         onAuthInvalid?.();
+        emitTokenHubAuthChanged();
         toast.error("TokenHub 登录已失效，请重新登录");
       } else {
         toast.error("TokenHub 同步失败：" + message);
@@ -149,6 +151,7 @@ export function TokenHubLoginDialog({
       const auth = await loginTokenHub(email.trim(), password);
       await saveTokenHubAuth({ token: auth.token, user: auth.user });
       onAuthenticated?.(auth);
+      emitTokenHubAuthChanged();
       toast.success("TokenHub 登录成功");
       await syncResources(auth.token);
     } catch (error) {
@@ -172,6 +175,7 @@ export function TokenHubLoginDialog({
       });
       await saveTokenHubAuth({ token: auth.token, user: auth.user });
       onAuthenticated?.(auth);
+      emitTokenHubAuthChanged();
       toast.success("TokenHub 账户创建成功");
       await syncResources(auth.token);
     } catch (error) {
