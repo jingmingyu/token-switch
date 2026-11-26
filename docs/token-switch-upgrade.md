@@ -19,3 +19,8 @@ corepack pnpm run build:renderer
 cargo check --manifest-path src-tauri/Cargo.toml --locked --tests
 cargo test --manifest-path src-tauri/Cargo.toml --locked --lib tokenhub_
 ```
+
+For an upgrade rehearsal on an existing schema-11 database, run the opt-in
+`tokenhub_v3_db_readonly_rehearsal` test with `-- --ignored` and set
+`TOKEN_SWITCH_V3_DB` to the database path. It opens the file read-only, runs
+migrations in memory, and does not print credentials.

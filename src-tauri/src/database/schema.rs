@@ -4144,6 +4144,56 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "opt-in with TOKEN_SWITCH_V3_DB pointing to a v11 database"]
+    fn tokenhub_v3_db_readonly_rehearsal() -> Result<(), AppError> {
+        use rusqlite::{backup::Backup, OpenFlags, OptionalExtension};
+        use std::time::Duration;
+
+        let path = std::env::var_os("TOKEN_SWITCH_V3_DB")
+            .expect("set TOKEN_SWITCH_V3_DB to the v3 database path");
+        let source = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let mut copy = Connection::open_in_memory()?;
+        Backup::new(&source, &mut copy)?.run_to_completion(
+            256,
+            Duration::from_millis(10),
+            None,
+        )?;
+        assert_eq!(Database::get_user_version(&copy)?, 11);
+
+        let identities = |conn: &Connection| -> rusqlite::Result<Vec<(String, String, bool)>> {
+            let mut stmt = conn.prepare(
+                "SELECT app_type, id, COALESCE(
+                    CASE WHEN json_valid(meta) THEN json_extract(meta, '$.source') = 'tokenhub' END,
+                    0
+                 ) FROM providers ORDER BY app_type, id",
+            )?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+            rows.collect()
+        };
+        let stored_auth = |conn: &Connection| -> rusqlite::Result<Option<String>> {
+            conn.query_row(
+                "SELECT value FROM settings WHERE key = 'tokenhub_auth'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+        };
+        let before = identities(&copy)?;
+        let auth_before = stored_auth(&copy)?;
+
+        copy.execute_batch("PRAGMA foreign_keys = ON;")?;
+        Database::create_tables_on_conn(&copy)?;
+        Database::apply_schema_migrations_on_conn(&copy)?;
+
+        assert_eq!(Database::get_user_version(&copy)?, SCHEMA_VERSION);
+        assert!(identities(&copy)? == before, "provider identities changed");
+        assert!(stored_auth(&copy)? == auth_before, "TokenHub auth record changed");
+        assert_eq!(Database::get_user_version(&source)?, 11);
+        println!("Validated {} provider identities in the in-memory copy.", before.len());
+        Ok(())
+    }
+
+    #[test]
     fn tokenhub_v3_rows_survive_the_v4_schema_upgrade() -> Result<(), AppError> {
         let conn = Connection::open_in_memory()?;
         Database::create_tables_on_conn(&conn)?;
