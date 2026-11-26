@@ -7,7 +7,24 @@ This branch uses CC Switch v4.0.42 (`aa4a8c63365d1d3ed2eb27872a7da6a0709d0629`) 
 - The account menu lives at the bottom of the sidebar. The existing TokenHub provider IDs, sign-in state, sync logs, and per-user notification history/cursors keep their storage keys.
 - Added TokenHub protocol mappings for Grok Build, Pi, Kimi, DeepSeek Harness, MiniMax Code, Oh My Pi, and WorkBuddy. Antigravity, GitHub Copilot CLI, and CodeBuddy remain available through the upstream UI, but are not auto-populated by TokenHub.
 - Sync adds rows without activating them. Client file writes on existing rows continue through the upstream provider API. A matching ID owned by a manual provider is not overwritten.
-- Official CC Switch release automation is disabled for the fork. Local macOS testing can build a bundle with `pnpm tauri build --bundles app`; it does not prepare a signed updater release.
+- Official CC Switch release automation remains disabled. Local macOS testing can build an app with `corepack pnpm tauri build --bundles app` without an updater key.
+
+## Release signing
+
+The desktop updater checks Token Hub at `/api/token-switch/latest.json`, using
+the public key bundled in `src-tauri/tauri.conf.json`. Keep the matching
+private key exclusively in the build environment, outside both repositories.
+
+```sh
+TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/token-switch.key" corepack pnpm run build:release --bundles app,dmg
+```
+
+Set the app version before building a release. The release build also creates
+the macOS `.app.tar.gz` updater and matching `.sig`. In Token Hub, publish the
+`.dmg` as the manual installer and the archive plus signature as the in-app
+update. Apple code signing and notarization for external DMG distribution are
+separate from Tauri updater signing. Installed apps that still trust the old
+public key must first install a build containing the new key manually.
 
 ## Local checks
 
