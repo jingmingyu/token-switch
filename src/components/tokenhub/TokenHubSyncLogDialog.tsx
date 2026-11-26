@@ -139,7 +139,11 @@ export function TokenHubSyncLogDialog({
                             </div>
                             {detail.noMatchReason && (
                               <div className="mt-2 rounded-md bg-amber-500/10 px-2 py-1.5 text-xs text-amber-600 dark:text-amber-300">
-                                <div>{detail.noMatchReason}</div>
+                                <div>
+                                  {t(detail.noMatchReason, {
+                                    defaultValue: detail.noMatchReason,
+                                  })}
+                                </div>
                                 <div className="mt-1">
                                   {t("tokenHub.appProtocols", {
                                     protocols:

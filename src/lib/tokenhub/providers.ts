@@ -1,5 +1,4 @@
 import { chatCompletionsUrl } from "@/config/workbuddyProviderPresets";
-import i18n from "@/i18n";
 import type { AppId } from "@/lib/api";
 import { providersApi } from "@/lib/api/providers";
 import type { Provider } from "@/types";
@@ -399,20 +398,20 @@ function syncNoMatchReason(detail: {
   if (detail.generated > 0 || detail.matchedProtocols.length > 0)
     return undefined;
   if (detail.declaredProtocols.length === 0) {
-    return i18n.t("tokenHub.noDeclaredProtocols");
+    return "tokenHub.noDeclaredProtocols";
   }
   if (detail.availableProtocols.length === 0) {
-    return i18n.t("tokenHub.noServerProtocols");
+    return "tokenHub.noServerProtocols";
   }
 
   const appAvailable = detail.appProtocols.filter((protocol) =>
     detail.availableProtocols.includes(protocol),
   );
   if (appAvailable.length === 0) {
-    return i18n.t("tokenHub.noAppProtocols");
+    return "tokenHub.noAppProtocols";
   }
 
-  return i18n.t("tokenHub.noModelProtocols");
+  return "tokenHub.noModelProtocols";
 }
 
 async function releaseCurrentTokenHubProviderBeforeDelete(

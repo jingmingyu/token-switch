@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import i18n from "i18next";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   isPermissionGranted,
@@ -6,7 +7,6 @@ import {
   sendNotification,
 } from "@tauri-apps/plugin-notification";
 import { toast } from "sonner";
-import i18n from "@/i18n";
 import {
   clearTokenHubAuth,
   fetchTokenHubClientNotifications,
