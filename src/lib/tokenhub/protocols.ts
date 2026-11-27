@@ -22,6 +22,7 @@ export const TOKEN_HUB_APP_PROTOCOLS: Record<
   agy: [],
   copilot: [],
   codebuddy: [],
+  zcode: [],
 };
 
 export const TOKEN_HUB_PROTOCOL_LABELS = {

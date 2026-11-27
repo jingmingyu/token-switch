@@ -179,6 +179,41 @@ mod switching {
         assert_eq!(*login.writes.lock().unwrap(), 0, "查看状态不写钥匙串");
     }
 
+    #[test]
+    fn cloud_snapshot_waits_for_a_failed_binding_save_to_roll_back() {
+        use crate::services::sync_protocol::sync_mutex;
+
+        struct CancelUnlock;
+
+        impl AgyLoginStore for CancelUnlock {
+            fn read(&self) -> Result<Option<String>, AppError> {
+                assert!(sync_mutex().try_lock().is_err());
+                Err(AppError::Message("keychain unlock cancelled".into()))
+            }
+
+            fn write(&self, _: &str) -> Result<(), AppError> {
+                unreachable!("a cancelled unlock must not write")
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let manager =
+            AgyAccountManager::with_login_store(dir.path().to_path_buf(), Arc::new(CancelUnlock));
+        tauri::async_runtime::block_on(add(&manager, "bob"));
+        let state = AppState::new(Arc::new(Database::memory().unwrap()));
+        state
+            .db
+            .save_provider(&AppType::Agy, &official_card("alice"))
+            .unwrap();
+        let before = state.db.export_sql_string_for_sync().unwrap();
+
+        let error = save_from_editor(&state, &manager, official_card("bob")).unwrap_err();
+        assert_eq!(error.to_string(), "keychain unlock cancelled");
+
+        let _sync_guard = sync_mutex().blocking_lock();
+        assert_eq!(state.db.export_sql_string_for_sync().unwrap(), before);
+    }
+
     #[tokio::test]
     async fn status_leaves_a_locked_keychain_alone_but_switch_can_unlock_it() {
         let (_dir, login, manager) = manager();
@@ -611,4 +646,27 @@ async fn quota_token_is_refused_for_unknown_or_expired_accounts() {
         manager.access_token("bob").await,
         Err(AccountQuotaError::NeedsReauth)
     ));
+}
+
+/// Same rule as WorkBuddy: listing accounts adopts the live login and saves, and
+/// that save must not destroy an account file it could not read.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+#[tokio::test]
+async fn an_unreadable_account_file_is_kept_instead_of_overwritten() {
+    let (dir, login, manager) = manager();
+    add(&manager, "alice").await;
+    add(&manager, "bob").await;
+    let store_path = dir.path().join(STORE_FILENAME);
+    let mut unreadable = std::fs::read(&store_path).unwrap();
+    unreadable.extend_from_slice(b"\n}");
+    std::fs::write(&store_path, &unreadable).unwrap();
+    set_live(&login, &credential("carol", "c1"));
+
+    let reopened = AgyAccountManager::with_login_store(dir.path().to_path_buf(), login.clone());
+    reopened.status().await.unwrap();
+
+    assert!(
+        crate::test_support::dir_holds_file_with(dir.path(), &unreadable),
+        "the unreadable account file was overwritten"
+    );
 }
