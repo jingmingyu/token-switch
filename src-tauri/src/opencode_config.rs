@@ -588,6 +588,15 @@ pub fn get_default_model() -> Result<Option<String>, AppError> {
         .map(str::to_string))
 }
 
+pub(crate) fn default_provider_ids() -> Result<Vec<String>, AppError> {
+    let config = read_opencode_config()?;
+    Ok(["model", "small_model"]
+        .iter()
+        .filter_map(|field| config.get(field)?.as_str()?.split_once('/'))
+        .map(|(id, _)| id.to_string())
+        .collect())
+}
+
 /// Only rewrites the top-level `model`; `small_model` and everything else stay as is.
 pub fn set_default_model(model: &str) -> Result<(), AppError> {
     let model = model.trim();

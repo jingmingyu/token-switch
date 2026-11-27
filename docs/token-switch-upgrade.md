@@ -7,6 +7,7 @@ This branch uses CC Switch v4.0.42 (`aa4a8c63365d1d3ed2eb27872a7da6a0709d0629`) 
 - The account menu lives at the bottom of the sidebar. The existing TokenHub provider IDs, sign-in state, sync logs, and per-user notification history/cursors keep their storage keys.
 - Added TokenHub protocol mappings for Grok Build, Pi, Kimi, DeepSeek Harness, MiniMax Code, Oh My Pi, and WorkBuddy. Antigravity, GitHub Copilot CLI, and CodeBuddy remain available through the upstream UI, but are not auto-populated by TokenHub.
 - Sync adds rows without activating them. Client file writes on existing rows continue through the upstream provider API. A matching ID owned by a manual provider is not overwritten.
+- TokenHub sync keeps one provider per subscription and protocol accepted by each client. The provider contains only models that declare that protocol. On the first refresh, existing model-specific cards are merged into a surviving card, preferring the current provider and preserving its model when still available. Cards referenced by another active configuration are retained rather than silently removed. The model count opens the subscription's model list; clients with a single configured model can select their default there.
 - Official CC Switch release automation remains disabled. Local macOS testing can build an app with `corepack pnpm tauri build --bundles app` without an updater key.
 
 ## Release signing

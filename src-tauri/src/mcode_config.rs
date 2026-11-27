@@ -143,6 +143,21 @@ pub(crate) fn get_providers() -> Result<IndexMap<String, Value>, AppError> {
     }
 }
 
+pub(crate) fn default_provider_ids() -> Result<Vec<String>, AppError> {
+    let document = read(&config_path())?;
+    Ok(["defaultModel", "defaultLightModel"]
+        .iter()
+        .filter_map(|field| {
+            document
+                .get(*field)?
+                .as_str()?
+                .strip_prefix("custom_provider:")?
+                .split_once('/')
+        })
+        .map(|(id, _)| id.to_string())
+        .collect())
+}
+
 /// Any `custom_provider` node under this key, including MCode's own account providers.
 pub(crate) fn provider_key_exists(id: &str) -> Result<bool, AppError> {
     let document = read(&config_path())?;

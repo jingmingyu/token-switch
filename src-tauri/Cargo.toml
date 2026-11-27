@@ -166,6 +166,11 @@ opt-level = "s"
 panic = "unwind"
 strip = "symbols"
 
+[profile.release.build-override]
+# Rust 1.95 can produce misaligned Mach-O proc macros when stripping symbols
+# for a macOS 12+ target. Keep host tools loadable on macOS 27 (rust-lang/rust#157750).
+strip = "none"
+
 [dev-dependencies]
 serial_test = "3"
 tauri = { version = "2.8.2", features = ["test"] }

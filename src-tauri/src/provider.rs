@@ -564,6 +564,17 @@ pub struct ProviderMeta {
     pub token_hub_protocol: Option<String>,
     #[serde(rename = "tokenHubModel", skip_serializing_if = "Option::is_none")]
     pub token_hub_model: Option<String>,
+    #[serde(
+        rename = "tokenHubModels",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub token_hub_models: Vec<TokenHubProviderModel>,
+    #[serde(
+        rename = "tokenHubSubscriptionId",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub token_hub_subscription_id: Option<String>,
     #[serde(rename = "tokenHubResourceName", skip_serializing_if = "Option::is_none")]
     pub token_hub_resource_name: Option<String>,
     #[serde(rename = "tokenHubSyncedAt", skip_serializing_if = "Option::is_none")]
@@ -722,6 +733,12 @@ pub struct ProviderMeta {
         skip_serializing_if = "Option::is_none"
     )]
     pub stack_models: Option<Vec<ClaudeStackModel>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TokenHubProviderModel {
+    pub id: String,
+    pub name: String,
 }
 
 /// Stack 模式下 Claude Code 供应商发布的一个模型。
@@ -1205,6 +1222,29 @@ mod tests {
     };
     use serde_json::json;
     use std::collections::HashMap;
+
+    #[test]
+    fn tokenhub_group_metadata_round_trips_and_accepts_legacy_metadata() {
+        let legacy = json!({
+            "source": "tokenhub",
+            "resourceId": "resource",
+            "tokenHubProtocol": "chat",
+            "tokenHubModel": "model-b"
+        });
+        let meta: ProviderMeta = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(meta.token_hub_models.is_empty());
+        assert_eq!(serde_json::to_value(meta).unwrap(), legacy);
+
+        let mut grouped = legacy;
+        grouped["tokenHubSubscriptionId"] = json!("subscription");
+        grouped["tokenHubModels"] = json!([
+            { "id": "model-a", "name": "Model A" },
+            { "id": "model-b", "name": "Model B" }
+        ]);
+        let meta: ProviderMeta = serde_json::from_value(grouped.clone()).unwrap();
+        assert_eq!(meta.token_hub_models.len(), 2);
+        assert_eq!(serde_json::to_value(meta).unwrap(), grouped);
+    }
 
     #[test]
     fn proxy_injected_oauth_excludes_codex_oauth() {

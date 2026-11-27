@@ -64,6 +64,7 @@ import { isWorkBuddyOfficial } from "@/components/providers/workbuddyOfficial";
 import { WorkBuddyOfficialAccountLine } from "@/components/providers/WorkBuddyOfficialAccountLine";
 import { WorkBuddyQuotaFooter } from "@/components/providers/WorkBuddyQuotaFooter";
 import { ProviderCardActions } from "./ProviderCardActions";
+import { TokenHubProviderModels } from "./TokenHubProviderModels";
 import {
   terminalAvailable,
   terminalIsIsolated,
@@ -602,14 +603,19 @@ export function ProviderCard({
               <CardChipBadge key={chip.key} chip={chip} />
             ))}
             {provider.meta?.source === "tokenhub" && (
-              <CardChipBadge
-                chip={{
-                  key: "tokenhub-managed",
-                  label: t("tokenHub.managed"),
-                  tone: "outline",
-                  title: t("tokenHub.managedHint"),
-                }}
-              />
+              <>
+                <CardChipBadge
+                  chip={{
+                    key: "tokenhub-managed",
+                    label: t("tokenHub.managed"),
+                    tone: "outline",
+                    title: t("tokenHub.managedHint"),
+                  }}
+                />
+                {!!provider.meta.tokenHubModels?.length && (
+                  <TokenHubProviderModels provider={provider} appId={appId} />
+                )}
+              </>
             )}
             {agyAccount && agyAccount.id === activeAgyAccountId && (
               <CardChipBadge

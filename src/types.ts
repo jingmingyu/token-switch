@@ -1,3 +1,5 @@
+import type { TokenHubProviderModel } from "@/lib/tokenhub/types";
+
 export type ProviderCategory =
   | "official" // 官方
   | "cn_official" // 开源官方（原"国产官方"）
@@ -183,6 +185,8 @@ export interface ProviderMeta {
   resourceId?: string;
   tokenHubProtocol?: "chat" | "responses" | "anthropic" | "gemini";
   tokenHubModel?: string;
+  tokenHubModels?: TokenHubProviderModel[];
+  tokenHubSubscriptionId?: string;
   tokenHubResourceName?: string;
   tokenHubSyncedAt?: number;
   /** Explicit multiplier for future local-proxy reference costs; absent means 1. */

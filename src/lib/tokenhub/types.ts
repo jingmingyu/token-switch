@@ -19,8 +19,10 @@ export interface TokenHubClientResourcesResponse {
 }
 
 export interface TokenHubResourceItem {
+  subscription_id?: string;
   resource_id: string;
   name: string;
+  resource_name?: string;
   api_key: string;
   models: TokenHubModelItem[];
 }
@@ -65,15 +67,20 @@ export interface TokenHubClientNotificationsResponse {
   poll_after_seconds: number;
 }
 
+export interface TokenHubProviderModel {
+  id: string;
+  name: string;
+}
+
 export interface TokenHubGeneratedProvider {
   id: string;
   name: string;
   apiKey: string;
   baseURL: string;
-  model: string;
-  displayName?: string;
+  models: TokenHubProviderModel[];
   protocol: TokenHubProtocolName;
   source: "tokenhub";
   resourceId: string;
+  subscriptionId?: string;
   resourceName: string;
 }

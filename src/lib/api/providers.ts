@@ -109,6 +109,12 @@ export const providersApi = {
     return await invoke("get_current_provider", { app: appId });
   },
 
+  async getNativeDefaultProviderIds(
+    appId: "opencode" | "mcode",
+  ): Promise<string[]> {
+    return await invoke("get_native_default_provider_ids", { app: appId });
+  },
+
   async add(
     provider: Provider,
     appId: AppId,

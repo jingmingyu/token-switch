@@ -1,8 +1,18 @@
 import { chatCompletionsUrl } from "@/config/workbuddyProviderPresets";
+import { appHas } from "@/config/appSpecs";
 import type { AppId } from "@/lib/api";
+import { hermesApi } from "@/lib/api/hermes";
+import { openclawApi } from "@/lib/api/openclaw";
+import { piApi } from "@/lib/api/pi";
 import { providersApi } from "@/lib/api/providers";
+import { proxyApi } from "@/lib/api/proxy";
 import type { Provider } from "@/types";
-import { buildGrokBuildConfig } from "@/utils/grokBuildConfig";
+import { setCodexModelName } from "@/utils/codexConfigUtils";
+import {
+  buildGrokBuildConfig,
+  parseGrokBuildConfig,
+  updateGrokBuildConfig,
+} from "@/utils/grokBuildConfig";
 import type {
   TokenHubClientResourcesResponse,
   TokenHubGeneratedProvider,
@@ -28,9 +38,16 @@ function slug(value: string): string {
 export function buildTokenHubProviderId(
   resourceId: string,
   protocol: TokenHubProtocolName,
-  modelName: string,
+  subscriptionId?: string,
 ): string {
-  return ["tokenhub", resourceId, protocol, modelName].map(slug).join("-");
+  return [
+    "tokenhub",
+    subscriptionId ? "sub" : "resource",
+    subscriptionId || resourceId,
+    protocol,
+  ]
+    .map(slug)
+    .join("-");
 }
 
 function supportedTokenHubProtocolsForApp(
@@ -73,39 +90,62 @@ export function buildTokenHubProvidersForApp(
   const supportedByApp = supportedTokenHubProtocolsForApp(appId, data);
 
   for (const item of data.items ?? []) {
+    const groups = new Map<
+      TokenHubProtocolName,
+      Map<string, TokenHubGeneratedProvider["models"][number]>
+    >();
     for (const model of item.models ?? []) {
+      if (!model.name.trim()) continue;
       const protocols = modelProtocolsForApp(appId, model, supportedByApp);
 
       for (const protocol of protocols) {
-        const protocolConfig = data.protocols?.[protocol];
-        const baseURL = protocolConfig?.base_url || protocolConfig?.url;
-        if (!baseURL) continue;
-
-        providers.push({
-          id: buildTokenHubProviderId(item.resource_id, protocol, model.name),
-          name: `TokenHub · ${item.name} · ${model.display_name || model.name} · ${protocol}`,
-          apiKey: item.api_key,
-          baseURL,
-          model: model.name,
-          displayName: model.display_name,
-          protocol,
-          source: "tokenhub",
-          resourceId: item.resource_id,
-          resourceName: item.name,
-        });
+        const models = groups.get(protocol) ?? new Map();
+        if (!models.has(model.name)) {
+          models.set(model.name, {
+            id: model.name,
+            name: model.display_name || model.name,
+          });
+        }
+        groups.set(protocol, models);
       }
+    }
+
+    const resourceName = item.resource_name || item.name || item.resource_id;
+    for (const [protocol, models] of groups) {
+      const protocolConfig = data.protocols?.[protocol];
+      const baseURL = protocolConfig?.base_url || protocolConfig?.url;
+      if (!baseURL) continue;
+      providers.push({
+        id: buildTokenHubProviderId(
+          item.resource_id,
+          protocol,
+          item.subscription_id,
+        ),
+        name: `TokenHub · ${item.name || resourceName} · ${TOKEN_HUB_PROTOCOL_LABELS[protocol]}`,
+        apiKey: item.api_key,
+        baseURL,
+        models: Array.from(models.values()),
+        protocol,
+        source: "tokenhub",
+        resourceId: item.resource_id,
+        subscriptionId: item.subscription_id,
+        resourceName,
+      });
     }
   }
 
   return providers;
 }
 
-function codexToml(provider: TokenHubGeneratedProvider): string {
+function codexToml(
+  provider: TokenHubGeneratedProvider,
+  modelId: string,
+): string {
   const tomlString = (value: string) => JSON.stringify(value);
   const wireApi = provider.protocol === "chat" ? "chat" : "responses";
 
   return `model_provider = "custom"
-model = ${tomlString(provider.model)}
+model = ${tomlString(modelId)}
 model_reasoning_effort = "high"
 disable_response_storage = true
 
@@ -119,19 +159,30 @@ requires_openai_auth = true`;
 function buildSettingsConfig(
   provider: TokenHubGeneratedProvider,
   appId: AppId,
+  defaultModel: TokenHubGeneratedProvider["models"][number],
 ): Record<string, unknown> | null {
+  const models = provider.models;
+  const modelApi = TOKEN_HUB_OPENCLAW_API_BY_PROTOCOL[provider.protocol];
+  const modelMap = () =>
+    Object.fromEntries(models.map(({ id, name }) => [id, { name }]));
   if (appId === "codex") {
     return {
       auth: { OPENAI_API_KEY: provider.apiKey },
-      config: codexToml(provider),
+      config: codexToml(provider, defaultModel.id),
+      modelCatalog: {
+        models: models.map(({ id, name }) => ({
+          model: id,
+          displayName: name,
+        })),
+      },
     };
   }
 
   if (appId === "grokbuild") {
     return {
       config: buildGrokBuildConfig({
-        model: provider.model,
-        name: provider.displayName || provider.model,
+        model: defaultModel.id,
+        name: defaultModel.name,
         baseUrl: provider.baseURL,
         apiKey: provider.apiKey,
         apiBackend: "responses",
@@ -140,19 +191,13 @@ function buildSettingsConfig(
     };
   }
 
-  const model = {
-    id: provider.model,
-    name: provider.displayName || provider.model,
-  };
-  const modelApi = TOKEN_HUB_OPENCLAW_API_BY_PROTOCOL[provider.protocol];
-
   if (appId === "pi" || appId === "omp") {
     return {
       ...(appId === "pi" ? { name: provider.name } : {}),
       baseUrl: provider.baseURL,
       apiKey: provider.apiKey,
       api: modelApi,
-      models: [model],
+      models,
     };
   }
 
@@ -161,7 +206,7 @@ function buildSettingsConfig(
       name: provider.name,
       api: modelApi,
       options: { baseURL: provider.baseURL, apiKey: provider.apiKey },
-      models: { [provider.model]: { name: model.name } },
+      models: modelMap(),
     };
   }
 
@@ -172,13 +217,12 @@ function buildSettingsConfig(
         base_url: provider.baseURL,
         api_key: provider.apiKey,
       },
-      models: {
-        [`${provider.id}/${provider.model}`]: {
-          model: provider.model,
-          display_name: model.name,
-          max_context_size: 32_768,
-        },
-      },
+      models: Object.fromEntries(
+        models.map(({ id, name }) => [
+          `${provider.id}/${id}`,
+          { model: id, display_name: name, max_context_size: 32_768 },
+        ]),
+      ),
     };
   }
 
@@ -187,7 +231,7 @@ function buildSettingsConfig(
       vendor: provider.resourceName,
       url: chatCompletionsUrl(provider.baseURL),
       apiKey: provider.apiKey,
-      models: [model],
+      models,
     };
   }
 
@@ -196,10 +240,7 @@ function buildSettingsConfig(
       env: {
         ANTHROPIC_BASE_URL: provider.baseURL,
         ANTHROPIC_AUTH_TOKEN: provider.apiKey,
-        ANTHROPIC_MODEL: provider.model,
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: provider.model,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: provider.model,
-        ANTHROPIC_DEFAULT_OPUS_MODEL: provider.model,
+        ...claudeModelEnv(defaultModel.id),
       },
     };
   }
@@ -213,11 +254,7 @@ function buildSettingsConfig(
         apiKey: provider.apiKey,
         setCacheKey: true,
       },
-      models: {
-        [provider.model]: {
-          name: provider.displayName || provider.model,
-        },
-      },
+      models: modelMap(),
     };
   }
 
@@ -225,13 +262,8 @@ function buildSettingsConfig(
     return {
       baseUrl: provider.baseURL,
       apiKey: provider.apiKey,
-      api: TOKEN_HUB_OPENCLAW_API_BY_PROTOCOL[provider.protocol],
-      models: [
-        {
-          id: provider.model,
-          name: provider.displayName || provider.model,
-        },
-      ],
+      api: modelApi,
+      models,
     };
   }
 
@@ -241,11 +273,10 @@ function buildSettingsConfig(
       base_url: provider.baseURL,
       api_key: provider.apiKey,
       api_mode: TOKEN_HUB_HERMES_API_MODE_BY_PROTOCOL[provider.protocol],
+      // Hermes uses the first model when switching to a provider.
       models: [
-        {
-          id: provider.model,
-          name: provider.displayName || provider.model,
-        },
+        defaultModel,
+        ...models.filter(({ id }) => id !== defaultModel.id),
       ],
     };
   }
@@ -257,7 +288,7 @@ function buildSettingsConfig(
       env: {
         GOOGLE_GEMINI_BASE_URL: provider.baseURL,
         GEMINI_API_KEY: provider.apiKey,
-        GEMINI_MODEL: provider.model,
+        GEMINI_MODEL: defaultModel.id,
       },
       config: {},
     };
@@ -266,12 +297,110 @@ function buildSettingsConfig(
   return null;
 }
 
+function claudeModelEnv(id: string) {
+  return {
+    ANTHROPIC_MODEL: id,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: id,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: id,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: id,
+  };
+}
+
+function desktopRoutes(model: TokenHubGeneratedProvider["models"][number]) {
+  return {
+    "claude-sonnet-4-6": { model: model.id, labelOverride: model.name },
+  };
+}
+
+export function canChooseTokenHubDefaultModel(appId: AppId): boolean {
+  return (
+    appId === "codex" ||
+    appId === "grokbuild" ||
+    appId === "claude" ||
+    appId === "claude-desktop" ||
+    appId === "gemini"
+  );
+}
+
+export function withTokenHubDefaultModel(
+  provider: Provider,
+  appId: AppId,
+  modelId: string,
+): Provider | null {
+  const meta = provider.meta;
+  if (meta?.source !== "tokenhub" || !canChooseTokenHubDefaultModel(appId))
+    return null;
+  const model = meta.tokenHubModels?.find(({ id }) => id === modelId);
+  if (!model || meta.tokenHubModel === modelId) return null;
+
+  const settingsConfig = { ...provider.settingsConfig };
+  const nextMeta = { ...meta, tokenHubModel: modelId };
+  if (appId === "codex") {
+    settingsConfig.config = setCodexModelName(
+      settingsConfig.config ?? "",
+      modelId,
+    );
+  } else if (appId === "grokbuild") {
+    const config = parseGrokBuildConfig(settingsConfig.config, provider.name);
+    settingsConfig.config = updateGrokBuildConfig(settingsConfig.config, {
+      ...config,
+      model: modelId,
+      upstreamModel: modelId,
+      name: model.name,
+    });
+  } else {
+    settingsConfig.env = {
+      ...settingsConfig.env,
+      ...(appId === "gemini"
+        ? { GEMINI_MODEL: modelId }
+        : claudeModelEnv(modelId)),
+    };
+    if (appId === "claude-desktop")
+      nextMeta.claudeDesktopModelRoutes = desktopRoutes(model);
+  }
+  return { ...provider, settingsConfig, meta: nextMeta };
+}
+
+const providerWrites = new Map<AppId, Promise<void>>();
+
+function queueProviderWrite<T>(
+  appId: AppId,
+  write: () => Promise<T>,
+): Promise<T> {
+  const result = (providerWrites.get(appId) ?? Promise.resolve()).then(write);
+  const settled = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  providerWrites.set(appId, settled);
+  void settled.then(() => {
+    if (providerWrites.get(appId) === settled) providerWrites.delete(appId);
+  });
+  return result;
+}
+
+export function setTokenHubDefaultModel(
+  appId: AppId,
+  providerId: string,
+  modelId: string,
+): Promise<void> {
+  return queueProviderWrite(appId, async () => {
+    const provider = (await providersApi.getAll(appId))[providerId];
+    const updated =
+      provider && withTokenHubDefaultModel(provider, appId, modelId);
+    if (updated) await providersApi.update(updated, appId, providerId);
+  });
+}
+
 function toProvider(
   generated: TokenHubGeneratedProvider,
   appId: AppId,
   existing?: Provider,
 ): Provider | null {
-  const settingsConfig = buildSettingsConfig(generated, appId);
+  const defaultModel =
+    generated.models.find(({ id }) => id === existing?.meta?.tokenHubModel) ??
+    generated.models[0];
+  const settingsConfig = buildSettingsConfig(generated, appId, defaultModel);
   if (!settingsConfig) return null;
 
   const apiFormat =
@@ -297,8 +426,10 @@ function toProvider(
       ...(existing?.meta ?? {}),
       source: "tokenhub",
       resourceId: generated.resourceId,
+      tokenHubSubscriptionId: generated.subscriptionId,
       tokenHubProtocol: generated.protocol,
-      tokenHubModel: generated.model,
+      tokenHubModel: defaultModel.id,
+      tokenHubModels: generated.models,
       tokenHubResourceName: generated.resourceName,
       tokenHubSyncedAt: Date.now(),
       apiFormat,
@@ -307,18 +438,20 @@ function toProvider(
           ? "ANTHROPIC_AUTH_TOKEN"
           : existing?.meta?.apiKeyField,
       isFullUrl: undefined,
+      stackModels:
+        appId === "claude"
+          ? generated.models.map(({ id, name }) => ({
+              model: id,
+              displayName: name,
+            }))
+          : existing?.meta?.stackModels,
       claudeDesktopMode:
         appId === "claude-desktop"
           ? "proxy"
           : existing?.meta?.claudeDesktopMode,
       claudeDesktopModelRoutes:
         appId === "claude-desktop"
-          ? {
-              "claude-sonnet-4-6": {
-                model: generated.model,
-                labelOverride: generated.displayName || generated.model,
-              },
-            }
+          ? desktopRoutes(defaultModel)
           : existing?.meta?.claudeDesktopModelRoutes,
     },
   };
@@ -414,37 +547,150 @@ function syncNoMatchReason(detail: {
   return "tokenHub.noModelProtocols";
 }
 
-async function releaseCurrentTokenHubProviderBeforeDelete(
-  existingProviders: Record<string, Provider>,
-  generatedIds: Set<string>,
-  appId: AppId,
-): Promise<string | null> {
-  const currentId = await providersApi.getCurrent(appId).catch(() => "");
-  if (!currentId) return null;
-
-  const current = existingProviders[currentId];
-  if (!current || current.meta?.source !== "tokenhub") return null;
-  if (generatedIds.has(currentId)) return null;
-
-  const fallback = Object.values(existingProviders).find(
-    (provider) =>
-      provider.id !== currentId && provider.meta?.source !== "tokenhub",
-  );
-  if (!fallback) return currentId;
-
-  await providersApi.switch(fallback.id, appId);
-  return null;
+async function getProviderReferences(appId: AppId, currentId: string) {
+  let preferredId = currentId;
+  const pinned = new Set<string>();
+  const live = new Set<string>();
+  if (appHas(appId, "routeMode")) {
+    const mode = await proxyApi.getAppMode(appId);
+    if (mode.routeProviderId) pinned.add(mode.routeProviderId);
+    if (mode.directProviderId) pinned.add(mode.directProviderId);
+    if (appHas(appId, "stack")) {
+      const stack = await proxyApi.getProxyStack(appId);
+      for (const member of stack.members) pinned.add(member.providerId);
+    }
+  }
+  if (appId === "opencode" || appId === "mcode") {
+    const [defaults, ids] = await Promise.all([
+      providersApi.getNativeDefaultProviderIds(appId),
+      appId === "opencode" ? providersApi.getOpenCodeLiveProviderIds() : [],
+    ]);
+    preferredId = defaults[0] || currentId;
+    for (const id of defaults) pinned.add(id);
+    for (const id of ids) live.add(id);
+  } else if (appId === "openclaw") {
+    const [model, ids] = await Promise.all([
+      openclawApi.getDefaultModel(),
+      providersApi.getOpenClawLiveProviderIds(),
+    ]);
+    preferredId = model?.primary.split("/")[0] || currentId;
+    for (const fallback of model?.fallbacks ?? [])
+      pinned.add(fallback.split("/")[0]);
+    for (const id of ids) live.add(id);
+  } else if (appId === "hermes") {
+    const [model, ids] = await Promise.all([
+      hermesApi.getModelConfig(),
+      providersApi.getHermesLiveProviderIds(),
+    ]);
+    preferredId = model?.provider || currentId;
+    for (const id of ids) live.add(id);
+  } else if (appId === "pi" || appId === "omp") {
+    const state = await piApi.getCurrentState(appId);
+    preferredId = state.defaultProviderId || currentId;
+    for (const id of state.enabledProviderIds) live.add(id);
+  } else if (appId === "workbuddy") {
+    for (const { owner } of await providersApi.getWorkBuddyModelOwners()) {
+      if (owner) live.add(owner);
+    }
+  }
+  if (preferredId) pinned.add(preferredId);
+  return { preferredId, pinned, live };
 }
 
-export async function syncTokenHubProvidersForApp(
+function groupCandidates(
+  group: TokenHubGeneratedProvider,
+  managed: Provider[],
+  groups: TokenHubGeneratedProvider[],
+): Provider[] {
+  const legacyGroupIsUnambiguous = !groups.some(
+    (other) =>
+      other !== group &&
+      other.resourceId === group.resourceId &&
+      other.protocol === group.protocol,
+  );
+  return managed.filter(({ id, meta }) => {
+    if (meta?.tokenHubProtocol && meta.tokenHubProtocol !== group.protocol)
+      return false;
+    if (meta?.tokenHubSubscriptionId) {
+      return (
+        meta.tokenHubSubscriptionId === group.subscriptionId &&
+        meta.tokenHubProtocol === group.protocol
+      );
+    }
+    if (id === group.id) return true;
+    return (
+      legacyGroupIsUnambiguous &&
+      meta?.resourceId === group.resourceId &&
+      meta.tokenHubProtocol === group.protocol
+    );
+  });
+}
+
+async function updateGroupedProvider(
+  provider: Provider,
+  appId: AppId,
+  detach: Provider[],
+) {
+  const detached: Provider[] = [];
+  try {
+    // WorkBuddy's model IDs are global. Release ownership without deleting
+    // the old cards before writing the survivor's combined model list.
+    for (const sibling of detach) {
+      await providersApi.removeFromLiveConfig(sibling.id, appId);
+      detached.push(sibling);
+    }
+    await providersApi.update(provider, appId, provider.id);
+  } catch (error) {
+    let rollbackFailed = false;
+    for (const sibling of detached) {
+      try {
+        await providersApi.switch(sibling.id, appId);
+      } catch {
+        rollbackFailed = true;
+      }
+    }
+    if (rollbackFailed) {
+      throw new Error(`WorkBuddy provider rollback failed: ${String(error)}`);
+    }
+    throw error;
+  }
+}
+
+export function syncTokenHubProvidersForApp(
+  data: TokenHubClientResourcesResponse,
+  appId: AppId,
+): Promise<TokenHubSyncResult> {
+  return queueProviderWrite(appId, () => syncProviders(data, appId));
+}
+
+async function syncProviders(
   data: TokenHubClientResourcesResponse,
   appId: AppId,
 ): Promise<TokenHubSyncResult> {
   const existingProviders = await providersApi.getAll(appId);
   const generatedProviders = buildTokenHubProvidersForApp(data, appId);
-  const generatedIds = new Set(
-    generatedProviders.map((provider) => provider.id),
+  const managed = Object.values(existingProviders).filter(
+    (provider) => provider.meta?.source === "tokenhub",
   );
+  const plans = generatedProviders.map((group) => ({
+    group,
+    candidates: groupCandidates(group, managed, generatedProviders),
+  }));
+  const matching = new Set(
+    plans.flatMap(({ candidates }) => candidates.map(({ id }) => id)),
+  );
+  const mayRemove =
+    matching.size < managed.length ||
+    plans.some(({ candidates }) => candidates.length > 1);
+  const currentId = mayRemove ? await providersApi.getCurrent(appId) : "";
+  const refs = mayRemove
+    ? await getProviderReferences(appId, currentId)
+    : {
+        preferredId: "",
+        pinned: new Set<string>(),
+        live: new Set<string>(),
+      };
+  const retained = new Set<string>();
   const protocolCounts = countProtocols(generatedProviders);
   const matchedProtocols = Object.keys(
     protocolCounts,
@@ -463,37 +709,74 @@ export async function syncTokenHubProvidersForApp(
   let updated = 0;
   let skipped = 0;
 
-  for (const generated of generatedProviders) {
-    const existing = existingProviders[generated.id];
-    if (existing && existing.meta?.source !== "tokenhub") {
+  for (const { group: generated, candidates } of plans) {
+    const priority = (provider: Provider) =>
+      (provider.id === refs.preferredId ? 16 : 0) +
+      (refs.pinned.has(provider.id) ? 8 : 0) +
+      (refs.live.has(provider.id) || provider.meta?.liveConfigManaged ? 4 : 0) +
+      (provider.meta?.tokenHubModels?.length || provider.id === generated.id
+        ? 2
+        : 0);
+    const [existing] = candidates.sort(
+      (a, b) =>
+        priority(b) - priority(a) ||
+        (a.createdAt ?? 0) - (b.createdAt ?? 0) ||
+        a.id.localeCompare(b.id),
+    );
+    const id = existing?.id ?? generated.id;
+    if (retained.has(id) || (!existing && existingProviders[id])) {
+      for (const candidate of candidates) retained.add(candidate.id);
       skipped += 1;
       continue;
     }
-    const provider = toProvider(generated, appId, existing);
+    const provider = toProvider({ ...generated, id }, appId, existing);
     if (!provider) {
+      for (const candidate of candidates) retained.add(candidate.id);
       skipped += 1;
       continue;
     }
 
     if (existing) {
-      await providersApi.update(provider, appId, generated.id);
+      const detach =
+        appId === "workbuddy"
+          ? candidates.filter(
+              (sibling) =>
+                sibling.id !== id &&
+                refs.live.has(sibling.id) &&
+                !sibling.inFailoverQueue,
+            )
+          : [];
+      await updateGroupedProvider(provider, appId, detach);
       updated += 1;
     } else {
       await providersApi.addWithoutSwitching(provider, appId);
       added += 1;
     }
+    retained.add(id);
   }
 
   let removed = 0;
-  const blockedCurrentId = await releaseCurrentTokenHubProviderBeforeDelete(
-    existingProviders,
-    generatedIds,
-    appId,
+  const hasStaleCurrent = managed.some(
+    ({ id }) => id === currentId && !matching.has(id),
   );
-  for (const existing of Object.values(existingProviders)) {
-    if (existing.meta?.source !== "tokenhub") continue;
-    if (generatedIds.has(existing.id)) continue;
-    if (existing.id === blockedCurrentId) {
+  if (hasStaleCurrent && !retained.has(currentId)) {
+    const fallback = Object.values(existingProviders).find(
+      (provider) => provider.meta?.source !== "tokenhub",
+    );
+    if (fallback) {
+      await providersApi.switch(fallback.id, appId);
+      const next = await providersApi.getCurrent(appId);
+      const freshRefs = await getProviderReferences(appId, next);
+      refs.pinned.clear();
+      for (const id of freshRefs.pinned) refs.pinned.add(id);
+    }
+  }
+  for (const existing of managed) {
+    if (retained.has(existing.id)) continue;
+    if (
+      refs.pinned.has(existing.id) ||
+      (matching.has(existing.id) && existing.inFailoverQueue)
+    ) {
       skipped += 1;
       continue;
     }

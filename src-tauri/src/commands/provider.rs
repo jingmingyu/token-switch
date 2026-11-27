@@ -1142,6 +1142,15 @@ pub fn set_opencode_default_model(model: String) -> Result<(), AppError> {
     crate::opencode_config::set_default_model(&model)
 }
 
+#[tauri::command]
+pub fn get_native_default_provider_ids(app: String) -> Result<Vec<String>, AppError> {
+    match AppType::from_str(&app)? {
+        AppType::OpenCode => crate::opencode_config::default_provider_ids(),
+        AppType::Mcode => crate::mcode_config::default_provider_ids(),
+        _ => Ok(Vec::new()),
+    }
+}
+
 // ============================================================================
 // OpenClaw 专属命令 → 已迁移至 commands/openclaw.rs
 // ============================================================================
